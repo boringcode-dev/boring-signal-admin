@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.envrc
+*.log
+.claude/
+.playwright-cli/
+.playwright-mcp/
+.superpowers/
