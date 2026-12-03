@@ -7,5 +7,8 @@ import {
 
 export default [
   route("login", "./routes/login.tsx"),
-  layout("./routes/_authed.tsx", [index("./routes/dashboard.tsx")]),
+  layout("./routes/_authed.tsx", [
+    index("./routes/dashboard.tsx"),
+    route("feeds", "./routes/feeds.tsx"),
+  ]),
 ] satisfies RouteConfig;

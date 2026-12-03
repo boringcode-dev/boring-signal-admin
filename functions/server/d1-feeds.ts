@@ -1,0 +1,320 @@
+// D1-backed feed management, ported from boring-signal's
+// platforms/cloudflare/src/repository.ts and feedsAdmin.ts. The orchestration
+// functions take a structural store so the cap, dedupe, and lock-guarded
+// removal behaviors run against a fake in tests; the D1 functions implement
+// that store and are the only code that touches SQL.
+
+import { MAX_FEEDS_PER_INSTANCE } from "@shared/contracts";
+import type { FeedDto } from "@shared/feeds";
+
+import type { OpmlFeed } from "./opml";
+import { feedSiteUrlFromUrl } from "./url";
+
+const FEED_COLUMNS =
+  "id, url, title, site_url, enabled, last_fetched_at, last_error";
+
+/** Columns read for a feed row, in the order the SELECT names them. */
+export const FEED_SELECT_COLUMNS = FEED_COLUMNS;
+
+interface FeedRow {
+  id: number;
+  url: string;
+  title: string;
+  site_url: string;
+  enabled: number;
+  last_fetched_at: string | null;
+  last_error: string | null;
+}
+
+export interface FeedEntry {
+  url: string;
+  title: string;
+  siteUrl: string;
+}
+
+/** Structural store the orchestration functions depend on. */
+export interface FeedStore {
+  listFeeds(): Promise<FeedDto[]>;
+  addFeeds(feeds: ReadonlyArray<FeedEntry>, cap: number): Promise<FeedDto[]>;
+  removeFeed(id: number): Promise<boolean>;
+}
+
+export interface FeedLockStore extends FeedStore {
+  acquireRefreshLock(
+    source: string,
+    ttlSeconds: number,
+  ): Promise<string | null>;
+  releaseRefreshLock(source: string, token: string): Promise<void>;
+}
+
+export type AddFeedOutcome =
+  | { kind: "created"; feed: FeedDto }
+  | { kind: "existing"; feed: FeedDto }
+  | { kind: "limit" };
+
+export type RemoveFeedOutcome = "removed" | "busy" | "missing";
+
+export interface OpmlImportSummary {
+  added: number;
+  duplicates: number;
+  skipped: number;
+  /** Created rows, in insert order, for scheduling their first refresh. */
+  created: FeedDto[];
+  /** Fresh full list after the import (not a pre-import snapshot). */
+  feeds: FeedDto[];
+}
+
+/** One prepared-statement description, kept pure so tests can assert the
+ * removal batch's exact order and bound values without a D1 binding. */
+export interface StatementDescription {
+  sql: string;
+  params: Array<string | number>;
+}
+
+/**
+ * The five deletes that remove a feed, in the order boring-signal uses:
+ * items, sync_state, refresh_locks, feeds, feed_icons. All but the last are
+ * keyed by the `feed:<id>` source; feed_icons is keyed by the feed id.
+ */
+export function feedRemovalStatements(feedId: number): StatementDescription[] {
+  const source = `feed:${feedId}`;
+  return [
+    { sql: `DELETE FROM items WHERE source = ?`, params: [source] },
+    { sql: `DELETE FROM sync_state WHERE source = ?`, params: [source] },
+    { sql: `DELETE FROM refresh_locks WHERE source = ?`, params: [source] },
+    { sql: `DELETE FROM feeds WHERE id = ?`, params: [feedId] },
+    { sql: `DELETE FROM feed_icons WHERE feed_id = ?`, params: [feedId] },
+  ];
+}
+
+export function rowToFeedDto(row: FeedRow): FeedDto {
+  return {
+    id: row.id,
+    url: row.url,
+    title: row.title,
+    siteUrl: row.site_url,
+    enabled: row.enabled !== 0,
+    lastFetchedAt: row.last_fetched_at ?? null,
+    lastError: row.last_error ?? null,
+  };
+}
+
+export async function listFeeds(db: D1Database): Promise<FeedDto[]> {
+  const { results } = await db
+    .prepare(`SELECT ${FEED_COLUMNS} FROM feeds ORDER BY id ASC`)
+    .all<FeedRow>();
+  return results.map(rowToFeedDto);
+}
+
+export async function getFeed(
+  db: D1Database,
+  id: number,
+): Promise<FeedDto | null> {
+  const row = await db
+    .prepare(`SELECT ${FEED_COLUMNS} FROM feeds WHERE id = ?`)
+    .bind(id)
+    .first<FeedRow>();
+  return row ? rowToFeedDto(row) : null;
+}
+
+/**
+ * Inserts feeds, enforcing the cap and URL dedupe at the write path so a
+ * stale pre-read in a handler can never push the table past the cap. One
+ * batch keeps an OPML import to a single D1 round trip; INSERT OR IGNORE
+ * absorbs a concurrent insert of the same URL. Returns the rows that were
+ * actually inserted, re-read from the table.
+ */
+export async function addFeeds(
+  db: D1Database,
+  feeds: ReadonlyArray<FeedEntry>,
+  cap: number,
+): Promise<FeedDto[]> {
+  if (feeds.length === 0) return [];
+  const existing = await db
+    .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
+    .all<FeedRow>();
+  const known = new Set(existing.results.map((row) => row.url));
+  const available = Math.max(0, cap - existing.results.length);
+  const toInsert = feeds
+    .filter((feed) => !known.has(feed.url))
+    .slice(0, available);
+  if (toInsert.length === 0) return [];
+
+  await db.batch(
+    toInsert.map((feed) =>
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO feeds (url, title, site_url) VALUES (?, ?, ?)`,
+        )
+        .bind(feed.url, feed.title, feed.siteUrl),
+    ),
+  );
+  const createdUrls = new Set(toInsert.map((feed) => feed.url));
+  const after = await db
+    .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
+    .all<FeedRow>();
+  return after.results
+    .filter((row) => createdUrls.has(row.url))
+    .map(rowToFeedDto);
+}
+
+/** One batch of five deletes. Returns whether the feeds delete removed a row,
+ * which is false when the id never existed. */
+export async function removeFeed(db: D1Database, id: number): Promise<boolean> {
+  const results = await db.batch(
+    feedRemovalStatements(id).map((statement) =>
+      db.prepare(statement.sql).bind(...statement.params),
+    ),
+  );
+  // meta.changes of the feeds delete: 0 when the id never existed.
+  return ((results[3]?.meta.changes as number | undefined) ?? 0) > 0;
+}
+
+/**
+ * Acquires the per-source refresh lock the Queue consumer and the manual
+ * refresh path also use. The conditional upsert is a single SQLite
+ * statement, so concurrent callers cannot both win.
+ */
+export async function acquireRefreshLock(
+  db: D1Database,
+  source: string,
+  ttlSeconds: number,
+): Promise<string | null> {
+  const nowIso = new Date().toISOString();
+  const lockedUntil = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  const { meta } = await db
+    .prepare(
+      `
+      INSERT INTO refresh_locks (source, locked_until)
+      VALUES (?, ?)
+      ON CONFLICT(source) DO UPDATE SET locked_until = excluded.locked_until
+      WHERE refresh_locks.locked_until <= ?
+    `,
+    )
+    .bind(source, lockedUntil, nowIso)
+    .run();
+  return (meta.changes ?? 0) > 0 ? lockedUntil : null;
+}
+
+/** Releases the lock only when `token` is still the current holder's stamp,
+ * so an expired-and-reacquired lock is never deleted by the previous owner. */
+export async function releaseRefreshLock(
+  db: D1Database,
+  source: string,
+  token: string,
+): Promise<void> {
+  await db
+    .prepare(`DELETE FROM refresh_locks WHERE source = ? AND locked_until = ?`)
+    .bind(source, token)
+    .run();
+}
+
+/** Enables or disables a feed; returns the updated row, or null if missing. */
+export async function setFeedEnabled(
+  db: D1Database,
+  id: number,
+  enabled: boolean,
+): Promise<FeedDto | null> {
+  const { meta } = await db
+    .prepare(`UPDATE feeds SET enabled = ? WHERE id = ?`)
+    .bind(enabled ? 1 : 0, id)
+    .run();
+  if ((meta.changes ?? 0) === 0) return null;
+  return getFeed(db, id);
+}
+
+/** Adapts the D1 functions to the structural store used by orchestration. */
+export function d1FeedStore(db: D1Database): FeedLockStore {
+  return {
+    listFeeds: () => listFeeds(db),
+    addFeeds: (feeds, cap) => addFeeds(db, feeds, cap),
+    removeFeed: (id) => removeFeed(db, id),
+    acquireRefreshLock: (source, ttlSeconds) =>
+      acquireRefreshLock(db, source, ttlSeconds),
+    releaseRefreshLock: (source, token) =>
+      releaseRefreshLock(db, source, token),
+  };
+}
+
+/**
+ * Adds one feed. `addFeeds` enforces the cap and dedupe at the write path,
+ * so the outcome is decided by what was actually inserted: an empty insert
+ * means either the URL already existed or the cap is full, and the URL
+ * lookup tells those apart.
+ */
+export async function addFeedEntry(
+  store: FeedStore,
+  entry: FeedEntry,
+  cap: number = MAX_FEEDS_PER_INSTANCE,
+): Promise<AddFeedOutcome> {
+  const created = await store.addFeeds([entry], cap);
+  if (created.length > 0) return { kind: "created", feed: created[0]! };
+  const existing = (await store.listFeeds()).find(
+    (feed) => feed.url === entry.url,
+  );
+  return existing ? { kind: "existing", feed: existing } : { kind: "limit" };
+}
+
+/**
+ * Imports parsed OPML entries. The added count comes from the rows
+ * `addFeeds` actually inserted; duplicates are requests for URLs already
+ * configured before the import; everything else was skipped by the cap.
+ * The returned feed list is re-read after the write, so the response never
+ * reports a stale snapshot.
+ */
+export async function importOpmlEntries(
+  store: FeedStore,
+  entries: readonly OpmlFeed[],
+  cap: number = MAX_FEEDS_PER_INSTANCE,
+): Promise<OpmlImportSummary> {
+  const before = await store.listFeeds();
+  const knownBefore = new Set(before.map((feed) => feed.url));
+  const created = await store.addFeeds(
+    entries.map((entry) => ({
+      url: entry.url,
+      title: entry.title,
+      siteUrl: feedSiteUrlFromUrl(entry.url),
+    })),
+    cap,
+  );
+  const createdUrls = new Set(created.map((feed) => feed.url));
+  const duplicates = entries.filter(
+    (entry) => !createdUrls.has(entry.url) && knownBefore.has(entry.url),
+  ).length;
+  const added = created.length;
+  return {
+    added,
+    duplicates,
+    skipped: Math.max(0, entries.length - added - duplicates),
+    created,
+    feeds: await store.listFeeds(),
+  };
+}
+
+/**
+ * Removes a feed while holding its per-source refresh lock, so an in-flight
+ * refresh can never reinsert items or a sync_state row for the deleted
+ * `feed:<id>` after the delete batch. A held lock means a refresh is running
+ * right now; the caller reports it as a retryable conflict.
+ */
+export async function removeFeedGuarded(
+  store: FeedLockStore,
+  feedId: number,
+  lockTtlSeconds: number,
+): Promise<RemoveFeedOutcome> {
+  const source = `feed:${feedId}`;
+  const token = await store.acquireRefreshLock(source, lockTtlSeconds);
+  if (!token) return "busy";
+  try {
+    const removed = await store.removeFeed(feedId);
+    return removed ? "removed" : "missing";
+  } finally {
+    try {
+      // removeFeed deletes the lock row with the feed; this release only
+      // cleans up when the feed was missing.
+      await store.releaseRefreshLock(source, token);
+    } catch {
+      // The TTL releases it; nothing else to do.
+    }
+  }
+}
