@@ -10,6 +10,7 @@ export default [
   layout("./routes/_authed.tsx", [
     index("./routes/dashboard.tsx"),
     route("sources", "./routes/sources.tsx"),
+    route("feeds", "./routes/feeds.tsx"),
     route("items", "./routes/items.tsx"),
     route("digests", "./routes/digests.tsx"),
     route("saved", "./routes/saved.tsx"),
