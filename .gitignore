@@ -1,10 +1,14 @@
 node_modules/
 dist/
+build/
 .wrangler/
+.react-router/
 .dev.vars
+.env
 .envrc
 *.log
 .claude/
 .playwright-cli/
 .playwright-mcp/
 .superpowers/
+.DS_Store

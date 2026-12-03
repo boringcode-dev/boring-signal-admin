@@ -4,24 +4,73 @@ Web-based admin for [Boring Signal](https://github.com/boringcode-dev/boring-sig
 
 ## Status
 
-**Proposal stage.** The architecture and stack proposal lives in [`docs/PROPOSAL.md`](docs/PROPOSAL.md).
+**Foundation and authentication are implemented** (proposal milestones M1–M2). Feed management and the read-only screens land in the follow-up PRs described in [`docs/IMPLEMENTATION-PLAN.md`](docs/IMPLEMENTATION-PLAN.md).
 
-## Goals
+## Stack
 
-- Same infrastructure as Boring Signal: Cloudflare free tier
-- Tiny bundle size, lightning fast
-- Passwordless auth: magic link via email, no registration
-- Seeded admin account with full access
+- **Platform**: Cloudflare Pages + Pages Functions + D1 (two databases)
+- **Frontend**: React 19 + React Router 8 (SPA mode) + Vite + TypeScript
+- **API**: Hono
+- **Auth**: Better Auth magic link, no registration, seeded admin
+- **Email**: Cloudflare Email Sending
+- **UI**: Tailwind CSS v4 + shadcn-style source components + TanStack Query
 
-## Stack (proposed)
+See [`docs/PROPOSAL.md`](docs/PROPOSAL.md) for the approved architecture.
 
-- **Platform**: Cloudflare Pages + Pages Functions + D1
-- **Frontend**: React Router (framework mode) + Vite + TypeScript
-- **Auth**: Better Auth (magic link) — no registration
-- **Email**: Cloudflare Email Sending (free tier)
-- **UI**: Tailwind CSS + shadcn/ui + TanStack Query/Table
+## Local development
 
-See [`docs/PROPOSAL.md`](docs/PROPOSAL.md) for the full proposal, alternatives considered, and trade-offs.
+```bash
+npm install
+cp .env.example .dev.vars   # then fill BETTER_AUTH_SECRET etc.
+npm run db:migrate:local
+npm run db:seed:local
+npm run build
+npm run preview             # wrangler pages dev on http://localhost:8788
+```
+
+`npm run dev` runs the Vite dev server for fast UI iteration. It serves the SPA
+only; API calls need `npm run preview` (or `npm run build && npm run preview`),
+which runs the Pages Function and bindings locally.
+
+Locally, `ENVIRONMENT=development` in `.dev.vars` skips Turnstile when no
+secret is set. Production always verifies Turnstile and fails closed.
+
+Captured emails from local runs are written under
+`.wrangler/tmp/email/` so the magic link can be followed without a mail client.
+
+## Scripts
+
+| Script                                 | Purpose                                        |
+| -------------------------------------- | ---------------------------------------------- |
+| `npm run dev`                          | Vite dev server (SPA only)                     |
+| `npm run build`                        | Production build + CSP hashing + bundle budget |
+| `npm run preview`                      | Serve the built SPA and Pages Function locally |
+| `npm run typecheck`                    | Route typegen + `tsc` for app and workers      |
+| `npm test`                             | Vitest                                         |
+| `npm run lint` / `npm run format`      | ESLint / Prettier                              |
+| `npm run db:migrate:local` / `:remote` | Apply admin D1 migrations                      |
+| `npm run db:seed:local` / `:remote`    | Idempotent admin seed                          |
+
+## Bundle budget
+
+Measured initial payload after the foundation build: **143.6 KB gzip**
+(React 19 + React Router 8 runtime + TanStack Query; login and dashboard code
+is split out). `scripts/postbuild.mjs` fails the build above 160 KB. The
+proposal's original 60 KB target assumed a leaner runtime than this stack
+ships; the budget is intentionally tracked as a hard ceiling and revisited if
+route chunks grow.
+
+## Security notes
+
+- Session cookies are httpOnly, `SameSite=Lax`, and `Secure` over HTTPS.
+- Magic-link tokens are single-use, hashed at rest, and expire in 10 minutes.
+- Login responses are identical for known and unknown addresses.
+- Turnstile, a per-email 15-minute cooldown, and Better Auth's per-path IP
+  limits bound abuse.
+- `/api/*` except `/api/auth/*` requires an `admin` role; the SPA guard is a
+  convenience, the API is the boundary.
+- The CSP is strict (`script-src 'self'` plus build-time SHA-256 hashes for the
+  SPA bootstrap script); Turnstile's origins are the only third-party entries.
 
 ## License
 

@@ -1,0 +1,40 @@
+name = "boring-signal-admin"
+pages_build_output_dir = "build/client"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Admin-owned D1: auth tables (user / session / account / verification) and
+# the magic-link cooldown. Created 2026-12-03.
+[[d1_databases]]
+binding = "DB_ADMIN"
+database_name = "boring-signal-admin"
+database_id = "0351fab6-5776-4454-b890-c9048e288ba7"
+migrations_dir = "db/migrations"
+
+# boring-signal's D1, bound directly. Reads cover the whole schema; writes are
+# confined to feed management (feeds / feed_icons / items / sync_state /
+# refresh_locks) by the repository layer and its tests.
+[[d1_databases]]
+binding = "DB_SIGNAL"
+database_name = "boring-signal"
+database_id = "085fdcd6-5e07-475c-979f-b89c7add0bc1"
+
+# Producer-only: the admin enqueues version-1 refresh messages and never
+# consumes, acks, or dead-letters boring-signal's work.
+[[queues.producers]]
+binding = "REFRESH_QUEUE"
+queue = "boring-signal-refresh"
+
+# Magic-link delivery through Cloudflare Email Sending (same account, free).
+# The from domain must be on the account; recipients must be verified
+# destination addresses on the free plan.
+[[send_email]]
+name = "EMAIL"
+
+[vars]
+BETTER_AUTH_URL = "https://admin.signal.boringcode.dev"
+ADMIN_SEED_EMAIL = "phatpham9@gmail.com"
+
+# Secrets (set with `wrangler pages secret put`):
+#   BETTER_AUTH_SECRET   random 32+ byte string
+#   TURNSTILE_SECRET_KEY  Turnstile secret key

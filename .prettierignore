@@ -1,0 +1,8 @@
+build
+node_modules
+package-lock.json
+.react-router
+.wrangler
+
+# Pre-existing approved proposal; its formatting is not ours to churn.
+docs/PROPOSAL.md
