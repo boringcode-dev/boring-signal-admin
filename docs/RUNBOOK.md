@@ -57,8 +57,12 @@ worker console instead of sending. Production fails closed.
 
 ### Domain
 
-Attach `admin.signal.boringcode.dev` to the Pages project. `BETTER_AUTH_URL`
-in `wrangler.toml` must stay equal to that origin.
+`admin.signal.boringcode.dev` is attached to the Pages project, but it needs a
+proxied CNAME to `boring-signal-admin.pages.dev` in the `boringcode.dev` zone
+before it verifies. Until then, `BETTER_AUTH_URL` in `wrangler.toml` points at
+`https://boring-signal-admin.pages.dev` so magic links resolve. Switch it back
+to the custom domain (and redeploy) once the CNAME is in place. Keep the value
+equal to the origin users actually visit: Better Auth builds link URLs from it.
 
 ## Database
 
