@@ -23,8 +23,9 @@ We will acknowledge your report within 48 hours and work with you to understand 
 
 ### Auth and secrets
 
-- keep `RESEND_API_KEY` and any email/worker secrets in Cloudflare secrets or `.dev.vars`, never in source control
-- magic links must be single-use and short-lived; see the auth design in [`docs/admin-app-proposal.md`](docs/admin-app-proposal.md)
+- email sending uses the Cloudflare Email Sending binding (no API key); any future provider keys go in Cloudflare secrets or `.dev.vars`, never in source control
+- magic-link recipients must be verified destination addresses in the Cloudflare dashboard before their first login
+- magic links must be single-use and short-lived; see the auth design in [`docs/PROPOSAL.md`](docs/PROPOSAL.md)
 - the admin UI and API must not be reachable without a valid session; no registration flow exists — access is granted only to seeded users
 
 ### Public exposure
