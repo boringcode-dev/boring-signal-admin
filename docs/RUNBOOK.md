@@ -37,12 +37,23 @@ returns its generic success but sends nothing.
 
 ### Email Sending
 
+Pages Functions do not support the `send_email` binding, so the app sends
+through the Email Sending REST API. Create an API token with **Account →
+Email Sending → Edit**, then store it on the project:
+
+```bash
+npx wrangler pages secret put EMAIL_API_TOKEN --project-name boring-signal-admin
+```
+
 Enable Email Sending for the `signal.boringcode.dev` zone and confirm the
 sender address. On the free plan **only verified destination addresses can
 receive mail**, so every admin's address must be verified in the dashboard
 before their first magic link works. If the operator list grows long, swap
 the `sendMagicLinkEmail` implementation in `functions/server/email.ts` for
 Resend; nothing else changes.
+
+With no `EMAIL_API_TOKEN`, local development logs the magic link to the
+worker console instead of sending. Production fails closed.
 
 ### Domain
 

@@ -1,18 +1,5 @@
 import type { SessionUser } from "@shared/contracts";
 
-/** Subset of the Cloudflare Email Sending binding this app uses. */
-export interface SendEmailBinding {
-  send(message: {
-    to: string;
-    from: string;
-    subject: string;
-    text?: string;
-    html?: string;
-    replyTo?: string;
-    headers?: Record<string, string>;
-  }): Promise<{ messageId: string }>;
-}
-
 export interface Bindings {
   /** Admin-owned D1: auth tables. */
   DB_ADMIN: D1Database;
@@ -20,7 +7,9 @@ export interface Bindings {
   DB_SIGNAL: D1Database;
   /** boring-signal refresh queue, producer-only. */
   REFRESH_QUEUE: Queue<unknown>;
-  EMAIL: SendEmailBinding;
+  /** Account id and token for the Email Sending REST API. */
+  CLOUDFLARE_ACCOUNT_ID: string;
+  EMAIL_API_TOKEN?: string;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
   ADMIN_SEED_EMAIL: string;
