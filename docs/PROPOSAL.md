@@ -26,8 +26,9 @@ Hard requirements:
 | Frontend | Vanilla TS SSR + hand-rolled JS | **React 19 + React Router v7 (SPA mode) + Vite** | React Router: 77M weekly npm downloads, 56.7k stars; SPA mode = smallest bundle + zero SSR cost behind auth |
 | API layer | Hand-rolled router in Worker | **Hono** (Pages Functions) | Most popular Workers framework (110M weekly downloads); typed RPC end-to-end |
 | Auth | None (read-only UI, secret-gated refresh) | **Better Auth** (magic-link plugin, no signup) | Most popular self-hosted TS auth (19M weekly downloads, 31k stars); native D1 support |
-| Email | — | **Resend** (primary) / Cloudflare Email Sending (alt) | Resend: most popular (16M weekly), free 100/day, no recipient restrictions |
-| DB access | D1, raw SQL, repository pattern | **Drizzle ORM** for admin DB; **raw D1 (SELECT-only)** binding to boring-signal's DB | Drizzle is the most-downloaded TS ORM (46.8M weekly vs Prisma 24.1M); read-only cross-binding keeps mutations in boring-signal's tested code paths |
+| Email | — | **Cloudflare Email Sending** | Same infra (R1), free tier, no third-party dependency; verified-recipient rule fits the no-registration model |
+| Data access | D1, raw SQL, repository pattern | **Raw D1, direct** — reads everywhere, writes scoped to feed management; **REFRESH_QUEUE producer** to trigger refreshes | The admin makes **no HTTP calls to boring-signal**; its public feed APIs are slated for removal, and the admin becomes the only writer |
+| DB tooling | Raw SQL | **Drizzle ORM** for the admin's own DB | Most-downloaded TS ORM (46.8M weekly vs Prisma 24.1M) |
 | UI | Custom CSS | **Tailwind CSS v4 + shadcn/ui** | Tailwind 175M weekly; shadcn 129.8k stars; source-copied components = tree-shaken |
 | Data fetching / tables / forms | Hand-rolled | **TanStack Query / Table, React Hook Form + Zod** | De-facto standards (86M / 35.7M / 61.6M / 434M weekly) |
 | Charts | — | **Recharts** via shadcn charts | Most popular React chart lib (64.6M weekly) |
@@ -41,7 +42,7 @@ Key facts that shape this design (from reading the repo):
 
 - **Zero-framework by design.** `core/` is platform-agnostic domain logic (ports & adapters); `platforms/cloudflare/` is the Worker entry, D1 repository, and migrations; `web-static/` is hand-rolled vanilla JS + inline CSS. Only two runtime deps (`fast-xml-parser`, `node-html-parser`). This philosophy is right for a public feed reader whose UI is a scrollable card grid — but an admin console is forms, tables, dialogs, and charts, where hand-rolling DOM costs more than it buys.
 - **D1 is the system of record.** Tables: `items`, `sync_state`, `feeds`, `feed_icons`, `saved_articles`, `digests`, `item_stats`, `refresh_locks`, embeddings/clusters, `items_fts` (18 migrations).
-- **Public app already has unauthenticated write endpoints**: `POST /api/feeds`, `DELETE /api/feeds/:id`, `POST /api/feeds/opml`, `POST /api/refresh`, and secret-gated `POST /internal/refresh/:source` (`X-Refresh-Secret`). The admin must not bypass these — refresh fan-out, per-source locks (`refresh_locks`), retry/dead-letter logic all live there.
+- **The public app currently exposes unauthenticated feed-management endpoints** (`POST /api/feeds`, `DELETE /api/feeds/:id`, `POST /api/feeds/opml`, `POST /api/refresh`). These are **slated for removal** — feed management moves to this admin as the only writer. Consequently the admin does not call boring-signal's HTTP API at all: it connects **directly to boring-signal's D1** and to its `REFRESH_QUEUE` (as a producer), which keeps boring-signal's locks, fan-out, retry, and dead-letter machinery authoritative without exposing write endpoints to the public.
 - **No accounts exist.** Client state is anonymous (`localStorage` + optional sync key). The admin app introduces the *first* user concept, so it owns the auth database.
 - **Cloudflare bindings in play**: D1, Queues (10k ops/day free), Workflows, Workers AI (10k neurons/day), Browser Run (10 min/day), Rate Limiting bindings, Cron. The free-tier budget is already deliberately managed (see wrangler.toml comments).
 - **CI**: `ci.yml` (typecheck + vitest), `deploy-cloudflare.yml` (secrets validation → tests → D1 migrations → deploy), plus preview-branch workflows. The admin repo should mirror this shape.
@@ -60,18 +61,19 @@ flowchart LR
         P --> S[Static SPA assets<br/>Vite build, CDN-cached]
         P --> F[Pages Functions<br/>Hono + Better Auth]
         F -->|auth data| D1A[(D1: boring-signal-admin<br/>user / session / account / verification)]
-        F -->|SELECT only| D1B[(D1: boring-signal<br/>items, feeds, sync_state, digests…)]
-        F -->|mutations only via HTTP| W[boring-signal Worker<br/>signal.boringcode.dev]
-        F -->|magic link email| E[Resend<br/>or CF Email Sending]
+        F -->|reads + feed-management writes| D1B[(D1: boring-signal<br/>items, feeds, sync_state, refresh_locks…)]
+        F -->|publish refresh messages| Q[REFRESH_QUEUE]
+        F -->|magic link email| E[Cloudflare Email Sending]
+        Q -->|consumed by| W[boring-signal Worker]
     end
 
     U --> P
-    W --> Q[Queues · Workflows · Workers AI]
 ```
 
 - **One Pages project** hosts both the SPA (static assets, unlimited free requests/bandwidth) and the API (Pages Functions, counted against the Workers free tier: 100k requests/day, 10 ms CPU). Admin traffic is tiny: well under 1k requests/day.
-- **Two D1 databases.** `boring-signal-admin` (new) holds auth tables and is owned by this repo. `boring-signal` (existing, `database_id 085fdcd6-5e07-475c-979f-b89c7add0bc1`) is **bound read-only by convention** — the same account can bind any D1 database to any Workers/Pages project. D1 has no read-only binding type, so "read-only" is enforced by the data layer: only `SELECT` statements are written in this repo, and code review + tests guard it.
-- **Every mutation goes through boring-signal's HTTP API**, so its locks, fan-out, and retry semantics stay authoritative: `POST /api/refresh`, `POST /internal/refresh/:source` (with `REFRESH_SECRET`, stored as an admin-app secret), `POST/DELETE /api/feeds`. The admin never writes to boring-signal's D1 directly.
+- **Two D1 databases.** `boring-signal-admin` (new) holds auth tables and is owned by this repo. `boring-signal` (existing, `database_id 085fdcd6-5e07-475c-979f-b89c7add0bc1`) is bound **directly** — the same account can bind any D1 database to any Workers/Pages project. Reads cover the whole schema; **writes are deliberately scoped** to the feed-management surface (§7) and follow boring-signal's invariants (per-source refresh lock before delete, one `DB.batch` per logical mutation, 20-feed cap).
+- **No HTTP calls to boring-signal.** Refreshes are triggered by publishing to boring-signal's `REFRESH_QUEUE` as a producer binding — the exact messages its cron publishes (`{ version: 1, source, runId, weekly }`, validated against configured sources in [`refreshQueue.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/refreshQueue.ts)). boring-signal's consumer then does the fetch/parse/retry/dead-letter work with its own CPU budget and locks. The admin never needs `REFRESH_SECRET` — that stays boring-signal's internal concern.
+- **Email**: Cloudflare Email Sending (free, same infra) — §5.4.
 - **Domain**: `admin.signal.boringcode.dev` (assumed; the zone already exists). Preview deploys get `*.pages.dev` URLs per PR, mirroring boring-signal's preview workflow.
 
 ### Free-tier budget for the admin
@@ -81,10 +83,11 @@ flowchart LR
 | Pages static requests / bandwidth | Unlimited | All page loads | ✅ |
 | Pages Functions / Workers requests | 100,000 / day | < 1,000 / day | ✅ |
 | D1 rows read | 5M / day | < 1k / day | ✅ |
-| D1 rows written | 100k / day | Sessions + seeds: < 100 / day | ✅ |
+| D1 rows written | 100k / day | Sessions, seeds, feed edits: < 100 / day | ✅ |
 | D1 storage | 5 GB total | Auth tables: KBs | ✅ |
 | Pages builds | 500 / month | CI + previews: < 100 | ✅ |
-| Resend emails | 100 / day (3k / month) | Magic links: < 10 / day | ✅ |
+| Email Sending | Free (beta) — recipients must be verified destination addresses | Magic links to seeded admins: < 10 / day | ✅ |
+| Queue operations | 10k / day | One message per source per manual refresh: < 100 / day | ✅ |
 | Turnstile | Free, unlimited | Login form | ✅ |
 | Custom domains | 100 / Pages project | 1 | ✅ |
 
@@ -134,26 +137,30 @@ Better Auth specifics that fit the requirements (verified against current source
 - `admin()` plugin adds `role`/`banned` columns: `defaultRole: "user"`, `adminRoles: ["admin"]` — the middleware just checks the session role.
 - Client: `better-auth/react` `authClient` handles cookie sessions and the magic-link verify navigation.
 
-### 5.4 Email — Resend primary, Cloudflare Email Sending as the zero-cost alternative
+### 5.4 Email — Cloudflare Email Sending
+
+**Chosen: Cloudflare Email Sending** (Workers binding, free plan), with Resend kept as a documented fallback behind the same `sendMagicLink` interface.
 
 | Provider | Free tier | Recipient restrictions | Popularity |
 |---|---|---|---|
-| **Resend** (chosen) | 100 emails/day, 3k/month | None — any address | 16.2M weekly, the default choice in Better Auth docs |
-| Cloudflare Email Sending | Free, but **only to verified destination addresses** | Recipients must be verified in the CF dashboard | Same-infra (R1 purity), zero dep |
+| **Cloudflare Email Sending** (chosen) | Free (beta) | **Recipients must be verified destination addresses** | Same infra (R1), zero third-party dep |
+| Resend (fallback) | 100 emails/day, 3k/month | None — any address | 16.2M weekly, the default in Better Auth docs |
 | Postmark / Mailgun / SES | No meaningful free tier / not CF | — | — |
 
-This is the one genuinely open decision, because the free-tier fine print matters:
+Why it fits this app despite the restriction:
 
-- Cloudflare's free Email Sending restricts recipients to **verified addresses** — which actually *works* here, because there is no registration: the recipient set is exactly the seeded admins. But every future admin must be verified in the dashboard before their first magic link works, which is surprising behavior to debug at 1am.
-- Resend works for any address with one API key and gives deliverability tooling (spam-score checks, webhooks).
+- **There is no registration**, so the recipient set is exactly the seeded admins — a fixed list that the operator verifies once in the Cloudflare dashboard. Verified-address sending is free; no API key from a third party, no data leaves Cloudflare.
+- The zone `signal.boringcode.dev` is already on Cloudflare, satisfying the domain requirement; the from address is on that zone (e.g. `signal@signal.boringcode.dev`).
+- **Operational note (must be in the runbook)**: every future admin's address must be verified in the Cloudflare dashboard before their first magic link works. If this friction ever becomes the bottleneck — e.g. the operator list grows long — swap the `sendMagicLink` implementation to Resend; auth logic does not change.
+- Email Sending is in **beta**; the risk is bounded by the same swappable interface.
 
-**Recommendation: Resend now** (flexibility + popularity), with `sendMagicLink` behind a small interface so Cloudflare Email Sending can be swapped in later without touching auth logic. Either way the email is a short plain-text message with the link — no HTML templates, no tracking pixels, and the `RESEND_API_KEY` lives in Pages secrets.
+The email itself stays minimal: plain text, the magic link only, no HTML/tracking, `Reply-To: hi@boringcode.dev`.
 
-### 5.5 Data layer — Drizzle (admin DB) + raw D1 SELECT (boring-signal reads)
+### 5.5 Data layer — direct D1 (both databases) + Drizzle for the admin DB
 
-- **Drizzle ORM** (46.8M weekly vs Prisma 24.1M; 36.5k stars): type-safe schemas, D1 driver first-class (`drizzle-orm/d1`), tiny runtime, no codegen step, migrations as plain SQL files applied with `wrangler d1 migrations apply` — same migration workflow boring-signal uses. Better Auth accepts the raw D1 binding directly, so Drizzle only has to describe the admin's own tables plus the Better Auth tables if a single typed schema is wanted.
-- **boring-signal's D1**: plain `SELECT`s through a thin repository module (mirroring boring-signal's own repository pattern). No ORM overhead, no schema duplication beyond the few read models needed, and the SQL dialect is already understood in this org. The coupling risk (boring-signal schema changes) is contained to one file with a schema-version comment; a `SELECT 1` health check in the admin surfaces drift immediately.
-- Alternative considered: giving the admin full ORM access to boring-signal's DB — rejected because writes must stay in boring-signal's code paths (locks, fan-out, caps).
+- **boring-signal's D1**: plain SQL through thin repository modules — a read repository over the whole schema, and a **write repository scoped to feed management** (`feeds`, `feed_icons`, `items`, `sync_state`, `refresh_locks`). No ORM, no schema duplication beyond the models used, and the SQL dialect is already understood in this org. The invariants come from boring-signal's code and are pinned here as a contract (§7): lock before delete, one `DB.batch` per mutation, 20-feed cap at the write path.
+- **`boring-signal-admin` D1 (auth)**: **Drizzle ORM** (46.8M weekly vs Prisma 24.1M; 36.5k stars) — type-safe schema, migrations as plain SQL applied with `wrangler d1 migrations apply` (same workflow boring-signal uses). Better Auth accepts the raw D1 binding directly, so Drizzle only describes the admin's own tables.
+- **Refresh triggers**: the admin binds boring-signal's `REFRESH_QUEUE` as a **producer only** (it never consumes) and publishes version-1 refresh messages with the shape boring-signal's cron uses. boring-signal's consumer keeps doing the work — the admin neither fetches feeds itself nor bypasses its locks.
 
 ### 5.6 UI — Tailwind v4 + shadcn/ui + TanStack
 
@@ -172,7 +179,7 @@ sequenceDiagram
     participant B as Browser
     participant F as Pages Functions
     participant D as D1 (admin)
-    participant E as Resend
+    participant E as CF Email Sending
     B->>F: POST /api/auth/sign-in/email {email, turnstileToken}
     F->>F: verify Turnstile token
     F->>D: user WHERE email = ?
@@ -180,7 +187,7 @@ sequenceDiagram
         F-->>B: 200 {ok} — generic "if your email is registered, check your inbox"
     else known email
         F->>D: INSERT verification (hashed token, expires_in 600s)
-        F->>E: sendMagicLink(email, url)
+        F->>E: sendMagicLink(email, url) via EMAIL binding
         E-->>B: email with https://admin.signal.boringcode.dev/api/auth/magic-link/verify?token=…&callbackURL=/
     end
     B->>F: GET /api/auth/magic-link/verify?token=…
@@ -196,9 +203,9 @@ Design points:
 - **No registration path exists.** No sign-up route, no `POST /sign-up` exposure, `disableSignUp: true` on the magic-link plugin. The only way a user row appears is the seed script. Unknown-email responses are **indistinguishable from success** so the login form leaks nothing about the seed list.
 - **Token security**: 10-minute expiry (`expiresIn: 600`), single-use (Better Auth consumes the token atomically — a used or expired link can mint nothing), `storeToken: "hashed"` so a D1 leak doesn't yield live links. The email carries only the token, never a redirect target (callbackURL is server-side).
 - **Session**: cookie-based, `httpOnly` + `Secure` + `SameSite=Lax`, 7-day expiry with rolling refresh. No tokens in `localStorage` (XSS-immune by construction).
-- **Rate limiting**: Better Auth's built-in per-IP limit (5/60s) + **Turnstile** on the login form (free, unlimited, same infra) + Resend's own quota. Cloudflare's WAF rate rules are a paid add-on; boring-signal's runbook makes the same note — a KV per-email cooldown (max 3 sends/15 min) covers the abuse case on the free tier.
+- **Rate limiting**: Better Auth's built-in per-IP limit (5/60s) + **Turnstile** on the login form (free, unlimited, same infra) + Email Sending's own quotas. Cloudflare's WAF rate rules are a paid add-on; boring-signal's runbook makes the same note — a KV per-email cooldown (max 3 sends/15 min) covers the abuse case on the free tier.
 - **Authorization**: every `/api/*` route except `/api/auth/*` runs the session gate, then the role check (`session.user.role ∈ adminRoles`). The SPA mirrors this with a route-level `_authed` layout, but the *API is the security boundary* — the SPA is public static files.
-- **Email hardening**: plain-text email, no external images/trackers, reply-to `hi@boringcode.dev`, and a "not you? ignore this email" line. The link goes to the real admin domain only.
+- **Email hardening**: plain-text email, no external images/trackers, `Reply-To: hi@boringcode.dev`, and a "not you? ignore this email" line. The link goes to the real admin domain only.
 
 ### 6.2 Seeding `phatpham9@gmail.com` as admin (R4)
 
@@ -212,7 +219,7 @@ VALUES ('seed-admin-0001', 'Phat Pham', 'phatpham9@gmail.com', 1, 'admin',
 ON CONFLICT(email) DO NOTHING;
 ```
 
-The email is overridable via `ADMIN_SEED_EMAIL` (default `phatpham9@gmail.com`) so future admins are added without editing code; each new admin's first login is just "enter email, click the link". `emailVerified = 1` is required so magic links work immediately. (The literal email lives in a public repo — acceptable for an admin allowlist; the D1 row itself is the access grant, and links only ever go to the listed address.)
+The email is overridable via `ADMIN_SEED_EMAIL` (default `phatpham9@gmail.com`) so future admins are added without editing code; each new admin's first login is just "enter email, click the link" — **after verifying their address for Email Sending** (§5.4). `emailVerified = 1` is required so magic links work immediately. (The literal email lives in a public repo — acceptable for an admin allowlist; the D1 row itself is the access grant, and links only ever go to the listed address.)
 
 ### 6.3 Admin database (new D1: `boring-signal-admin`)
 
@@ -232,21 +239,26 @@ Optional additions later: `audit_log` (admin actions: feed added/removed, refres
 
 ### MVP (what the proposal commits to)
 
-| Screen | Reads (D1, direct) | Actions (via boring-signal HTTP API) |
+| Screen | Reads (D1, direct) | Mutations (direct D1 / queue, no HTTP to boring-signal) |
 |---|---|---|
-| **Dashboard** | item counts, per-source `sync_state` health, latest digest | "Refresh all" → `POST /api/refresh` |
-| **Sources & health** | `sync_state` rows, health derivation inputs, `last_error_kind`, consecutive failures | per-source refresh → `POST /internal/refresh/:source` (secret) |
-| **Feeds** | `feeds` rows + `feed_icons` | add → `POST /api/feeds`, remove → `DELETE /api/feeds/:id`, OPML import → `POST /api/feeds/opml` |
+| **Dashboard** | item counts, per-source `sync_state` health, latest digest | "Refresh all" → publish one `{version:1, source, runId, weekly:false}` message per source to `REFRESH_QUEUE` |
+| **Sources & health** | `sync_state` rows, health derivation inputs, `last_error_kind`, consecutive failures | per-source refresh → publish one queue message for that source |
+| **Feeds** | `feeds` rows + `feed_icons` | add → `INSERT` + one queue message for first fetch; remove → acquire `refresh_locks` row for `feed:<id>`, then one `DB.batch` deleting feed + its `items` + `sync_state` + lock; OPML import → batched `INSERT`s under the 20-feed cap; enable/disable → `UPDATE feeds.enabled` |
 | **Items** | `items` via FTS-capable `SELECT`s, item detail | — (read-only) |
 | **Digests** | `digests` history | — (generation stays in boring-signal's Workflow) |
 | **Saved articles** | per-key usage (count, bytes, newest) | — (read-only) |
 | **Login** | — | magic link (section 6) |
 
+The feed-mutation rules replicate boring-signal's tested behavior ([`feedsAdmin.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/feedsAdmin.ts), [`repository.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/repository.ts)) and are pinned in this repo as a contract with tests: cap at the write path, dedupe by URL, lock-guarded removal, delete-the-feed-and-its-rows in one `DB.batch`. A schema-version comment + `SELECT 1` health check surface drift.
+
+Refresh semantics: messages published by the admin carry a fresh `runId` (epoch ms of the action), so boring-signal's consumer settles the run exactly like a cron run — including starting its maintenance Workflow afterwards, whose steps are windowed/idempotent (weekly prune, bounded embedding backfill, 12-hour digest window), so an admin-triggered refresh is safe outside cron hours.
+
 ### Later (explicitly out of MVP scope)
 
-- **Feed enable/disable**: `feeds.enabled` exists, but boring-signal exposes no toggle endpoint today. Two options, flagged for review: (a) a ~10-line authenticated endpoint added to boring-signal (cleanest), or (b) a scoped direct `UPDATE feeds SET enabled = ?` from the admin behind a documented exception (pragmatic, one lock-safe column). Deferred until MVP feedback.
+- **Remove boring-signal's public feed-management endpoints** (`POST /api/feeds`, `DELETE /api/feeds/:id`, `POST /api/feeds/opml`, and `POST /api/refresh` if unused elsewhere) — a boring-signal-side follow-up once this admin owns the feature; not blocking for MVP.
 - Runtime config editing (`SIGNAL_*` vars) — env-bound in wrangler.toml; changing them means a redeploy. A read-only view of `APP_VERSION` and limits is in scope; editing via the Cloudflare API is not (would need a CF API token with write scope — against least-privilege).
 - CF Access as a belt-and-braces second gate (free, 50 seats): cheap to add later; Better Auth alone is sufficient for the MVP.
+- If the duplicated feed-mutation contract ever drifts, extract a shared package (or git submodule) for the lock/batch logic instead of copying it.
 
 ## 8. Bundle size & performance strategy (R5)
 
@@ -291,16 +303,17 @@ boring-signal-admin/
 │   ├── [[path]].ts            # Hono app: /api/* routes, session+role middleware
 │   └── server/
 │       ├── auth.ts            # betterAuth config (D1 binding, magicLink, admin)
-│       ├── boring-signal.ts   # typed client for boring-signal's HTTP API
-│       ├── d1-read.ts         # SELECT-only repository over boring-signal's D1
-│       └── email.ts           # Resend sendMagicLink (swappable interface)
+│       ├── d1-read.ts         # SELECT repository over boring-signal's D1
+│       ├── d1-feeds.ts        # feed mutations: lock + batch + cap contract
+│       ├── queue.ts           # REFRESH_QUEUE producer (version-1 messages)
+│       └── email.ts           # sendMagicLink via CF Email Sending (swappable)
 ├── db/
 │   ├── schema.ts              # Drizzle schema (admin tables + auth tables)
 │   ├── migrations/            # wrangler d1 migrations
 │   └── seed.sql               # admin seed (ADMIN_SEED_EMAIL)
 ├── public/
 ├── vite.config.ts
-├── wrangler.toml              # Pages config: 2 D1 bindings, vars
+├── wrangler.toml              # Pages config: 2 D1 bindings, queue producer, email binding
 └── package.json
 ```
 
@@ -310,11 +323,11 @@ Mirrors boring-signal's conventions: strict TypeScript, 2-space/double-quote sty
 
 Mirror boring-signal's three-workflow shape:
 
-1. **`ci.yml`** — install → ESLint/Prettier → `tsc --noEmit` → vitest (unit + Hono API tests with a stubbed D1) → bundle-budget check.
+1. **`ci.yml`** — install → ESLint/Prettier → `tsc --noEmit` → vitest (unit + Hono API tests with a stubbed D1, plus tests pinning the feed-mutation contract and queue message shape) → bundle-budget check.
 2. **`preview-branch-cloudflare.yml`** — on PR: build, apply migrations to a preview D1, `wrangler pages deploy` to a preview alias → comment with the URL. (The Pages GitHub integration can do previews automatically; a workflow keeps migration/seed control explicit.)
 3. **`deploy-cloudflare.yml`** — on main: secrets validation → tests → `wrangler d1 migrations apply --remote` → `db:seed` → `wrangler pages deploy`. Same gate order as boring-signal's deploy workflow.
 
-Secrets (never in repo): `RESEND_API_KEY`, `REFRESH_SECRET` (same value as boring-signal's, so internal refresh works), `TURNSTILE_SECRET_KEY`. Turnstile site key is public by design. `ADMIN_SEED_EMAIL` is a plain var.
+Secrets (never in repo): `TURNSTILE_SECRET_KEY` and the Cloudflare API token for CI (least-privilege: this Pages project + the two D1 databases). No email API key, no `REFRESH_SECRET` — Email Sending is a binding and refresh goes through the queue producer. Turnstile site key is public by design. `ADMIN_SEED_EMAIL` is a plain var.
 
 ## 11. Security checklist
 
@@ -324,7 +337,8 @@ Secrets (never in repo): `RESEND_API_KEY`, `REFRESH_SECRET` (same value as borin
 - **Headers**: CSP `default-src 'self'` (no `unsafe-inline` needed — Vite emits hashed files), `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, HSTS at the zone — mirroring boring-signal's `securityHeaders.ts` posture.
 - **CSRF**: Better Auth validates the Origin on state-changing requests; SameSite=Lax cookies are the second layer.
 - **Email abuse**: Turnstile + built-in rate limit + KV per-email cooldown + provider quota; magic links never trigger state changes, only session minting.
-- **Secrets**: least-privilege CF token in CI scoped to this Pages project + this D1; `REFRESH_SECRET` scoped to boring-signal's internal route only.
+- **D1 write scope**: the boring-signal D1 binding is read/write, so discipline is enforced in code and tests — the write repository only touches `feeds`, `feed_icons`, `items`, `sync_state`, and `refresh_locks`, always through the lock + `DB.batch` contract; no other tables are writable from this codebase.
+- **Queue scope**: the `REFRESH_QUEUE` binding is producer-only — the admin can enqueue refresh work but can never consume, ack, or dead-letter boring-signal's messages.
 - **XSS**: no `dangerouslySetInnerHTML` on admin surfaces; item summaries rendered as text; CSP blocks inline scripts.
 - **Supply chain**: boring-signal's dependency-minimalism applies here too — every dependency in the table above is individually justified; `npm audit` in CI.
 
@@ -333,24 +347,24 @@ Secrets (never in repo): `RESEND_API_KEY`, `REFRESH_SECRET` (same value as borin
 | Phase | Scope | Deliverable |
 |---|---|---|
 | M1 | Scaffold: Vite + RR7 SPA + Tailwind + shadcn + strict TS + ESLint + CI skeleton | Repo builds, deploys a hello shell to Pages |
-| M2 | Auth: Better Auth + admin D1 + seed + Resend + Turnstile + login page + API middleware | `phatpham9@gmail.com` logs in via magic link (R3, R4) |
+| M2 | Auth: Better Auth + admin D1 + seed + CF Email Sending + Turnstile + login page + API middleware | `phatpham9@gmail.com` logs in via magic link (R3, R4) |
 | M3 | Read-only screens: dashboard, sources/health, items, digests, saved | Direct-D1 reads behind auth |
-| M4 | Mutations: refresh-all, per-source refresh, feed add/remove/OPML | All writes via boring-signal's API |
+| M4 | Mutations: refresh via queue publish, feed add/remove/OPML/toggle via direct D1 (lock + batch + cap contract) | Admin is the only feed writer; no HTTP calls to boring-signal |
 | M5 | Hardening: bundle-budget CI, CSP enforcement, Playwright login E2E, preview deploys | R5 verified with numbers |
 
-Each milestone is independently deployable; M2 already yields the seeded admin login.
+Each milestone is independently deployable; M2 already yields the seeded admin login. M4 unblocks the boring-signal follow-up that removes its public feed endpoints.
 
 ## 13. Open decisions for review
 
-1. **Email provider** — Resend (recommended: any-recipient, popular, deliverability tooling) vs Cloudflare Email Sending (pure same-infra, but free tier = verified recipients only). Either fits the interface in §5.4.
-2. **Feed enable/disable** — add a small authenticated endpoint to boring-signal (recommended) vs a scoped direct D1 `UPDATE` from the admin (§7).
-3. **Domain** — `admin.signal.boringcode.dev` assumed; trivially changed.
-4. **CF Access as a second gate** — defer (free, 50 seats); add later if desired.
-5. **Drizzle vs raw SQL** for the admin's own DB — Drizzle recommended per R2; raw SQL is the boring-signal-consistent alternative.
+1. **Domain** — `admin.signal.boringcode.dev` assumed; trivially changed.
+2. **Drizzle vs raw SQL** for the admin's own DB — Drizzle recommended per R2; raw SQL is the boring-signal-consistent alternative.
+3. **CF Access as a second gate** — defer (free, 50 seats); add later if desired.
+4. **Cross-repo contract ownership** — the queue message shape (v1) and feed-mutation invariants are duplicated by design with tests pinning them; if drift becomes real, extract a shared package or pin boring-signal to a documented contract version. The boring-signal-side removal of its public feed endpoints is a follow-up in that repo, unblocked by M4.
 
 ## 14. References
 
 - boring-signal architecture: [`docs/ARCHITECTURE.md`](https://github.com/boringcode-dev/boring-signal/blob/main/docs/ARCHITECTURE.md), [`platforms/cloudflare/wrangler.toml`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/wrangler.toml)
+- boring-signal contracts this repo relies on: [`refreshQueue.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/refreshQueue.ts) (message schema), [`feedsAdmin.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/feedsAdmin.ts) (feed mutation rules), [`repository.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/repository.ts) (removeFeed batch)
 - Cloudflare pricing/limits: [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [Pages](https://developers.cloudflare.com/pages/platform/limits/), [Email Sending](https://developers.cloudflare.com/email-routing/sending-email/)
 - Better Auth: [magic-link plugin](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/plugins/magic-link.mdx), [database docs](https://github.com/better-auth/better-auth/blob/main/docs/content/docs/concepts/database.mdx) (D1 auto-detection)
 - Popularity: npm weekly downloads via the npm registry API and GitHub stars, measured 2026-12-03

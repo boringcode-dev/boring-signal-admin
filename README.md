@@ -4,7 +4,7 @@ Web-based admin for [Boring Signal](https://github.com/boringcode-dev/boring-sig
 
 ## Status
 
-**Proposal stage.** The architecture and stack proposal lives in [`docs/admin-app-proposal.md`](docs/admin-app-proposal.md).
+**Proposal stage.** The architecture and stack proposal lives in [`docs/PROPOSAL.md`](docs/PROPOSAL.md).
 
 ## Goals
 
@@ -18,10 +18,10 @@ Web-based admin for [Boring Signal](https://github.com/boringcode-dev/boring-sig
 - **Platform**: Cloudflare Pages + Pages Functions + D1
 - **Frontend**: React Router (framework mode) + Vite + TypeScript
 - **Auth**: Better Auth (magic link) — no registration
-- **Email**: Resend (free tier) or Cloudflare Email Workers
+- **Email**: Cloudflare Email Sending (free tier)
 - **UI**: Tailwind CSS + shadcn/ui + TanStack Query/Table
 
-See [`docs/admin-app-proposal.md`](docs/admin-app-proposal.md) for the full proposal, alternatives considered, and trade-offs.
+See [`docs/PROPOSAL.md`](docs/PROPOSAL.md) for the full proposal, alternatives considered, and trade-offs.
 
 ## License
 
