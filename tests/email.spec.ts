@@ -44,15 +44,19 @@ describe("sendMagicLinkEmail", () => {
     const body = JSON.parse(init.body as string) as {
       to: string;
       from: string;
+      reply_to: string;
       subject: string;
       text: string;
-      headers: Record<string, string>;
+      headers?: Record<string, string>;
     };
     expect(body.to).toBe("admin@example.com");
     expect(body.from).toBe("signal@signal.boringcode.dev");
+    expect(body.reply_to).toBe("hi@boringcode.dev");
     expect(body.subject).toContain("sign-in link");
     expect(body.text).toContain("token=abc");
-    expect(body.headers["Reply-To"]).toBe("hi@boringcode.dev");
+    // The REST API rejects Reply-To in `headers` with email.invalid;
+    // reply_to must stay a top-level field.
+    expect(body.headers).toBeUndefined();
   });
 
   it("throws when the API rejects the message", async () => {

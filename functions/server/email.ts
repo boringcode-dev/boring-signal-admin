@@ -50,9 +50,9 @@ export async function sendMagicLinkEmail(
       body: JSON.stringify({
         to,
         from: FROM,
+        reply_to: REPLY_TO,
         subject: "Your Boring Signal Admin sign-in link",
         text,
-        headers: { "Reply-To": REPLY_TO },
       }),
     },
   );
