@@ -1,6 +1,6 @@
 # Boring Signal Admin — Architecture & Stack Proposal
 
-Status: **proposal — review requested**
+Status: **approved** — merged 2026-12-03
 Date: 2026-12-03
 Author: Claude (Opus 4.6), for review by @phatpham9
 
@@ -74,7 +74,7 @@ flowchart LR
 - **Two D1 databases.** `boring-signal-admin` (new) holds auth tables and is owned by this repo. `boring-signal` (existing, `database_id 085fdcd6-5e07-475c-979f-b89c7add0bc1`) is bound **directly** — the same account can bind any D1 database to any Workers/Pages project. Reads cover the whole schema; **writes are deliberately scoped** to the feed-management surface (§7) and follow boring-signal's invariants (per-source refresh lock before delete, one `DB.batch` per logical mutation, 20-feed cap).
 - **No HTTP calls to boring-signal.** Refreshes are triggered by publishing to boring-signal's `REFRESH_QUEUE` as a producer binding — the exact messages its cron publishes (`{ version: 1, source, runId, weekly }`, validated against configured sources in [`refreshQueue.ts`](https://github.com/boringcode-dev/boring-signal/blob/main/platforms/cloudflare/src/refreshQueue.ts)). boring-signal's consumer then does the fetch/parse/retry/dead-letter work with its own CPU budget and locks. The admin never needs `REFRESH_SECRET` — that stays boring-signal's internal concern.
 - **Email**: Cloudflare Email Sending (free, same infra) — §5.4.
-- **Domain**: `admin.signal.boringcode.dev` (assumed; the zone already exists). Preview deploys get `*.pages.dev` URLs per PR, mirroring boring-signal's preview workflow.
+- **Domain**: `admin.signal.boringcode.dev` (approved; the zone already exists). Preview deploys get `*.pages.dev` URLs per PR, mirroring boring-signal's preview workflow.
 
 ### Free-tier budget for the admin
 
@@ -354,12 +354,12 @@ Secrets (never in repo): `TURNSTILE_SECRET_KEY` and the Cloudflare API token for
 
 Each milestone is independently deployable; M2 already yields the seeded admin login. M4 unblocks the boring-signal follow-up that removes its public feed endpoints.
 
-## 13. Open decisions for review
+## 13. Open decisions
 
-1. **Domain** — `admin.signal.boringcode.dev` assumed; trivially changed.
-2. **Drizzle vs raw SQL** for the admin's own DB — Drizzle recommended per R2; raw SQL is the boring-signal-consistent alternative.
-3. **CF Access as a second gate** — defer (free, 50 seats); add later if desired.
-4. **Cross-repo contract ownership** — the queue message shape (v1) and feed-mutation invariants are duplicated by design with tests pinning them; if drift becomes real, extract a shared package or pin boring-signal to a documented contract version. The boring-signal-side removal of its public feed endpoints is a follow-up in that repo, unblocked by M4.
+Resolved during review (2026-12-03): domain `admin.signal.boringcode.dev` and **Drizzle ORM** for the admin's own DB.
+
+1. **CF Access as a second gate** — defer (free, 50 seats); add later if desired.
+2. **Cross-repo contract ownership** — the queue message shape (v1) and feed-mutation invariants are duplicated by design with tests pinning them; if drift becomes real, extract a shared package or pin boring-signal to a documented contract version. The boring-signal-side removal of its public feed endpoints is a follow-up in that repo, unblocked by M4.
 
 ## 14. References
 
