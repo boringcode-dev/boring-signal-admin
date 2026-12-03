@@ -31,9 +31,7 @@ queue = "boring-signal-refresh"
 # account; recipients must be verified destination addresses on the free plan.
 
 [vars]
-# Scoped to the working Pages origin. Switch to
-# https://admin.signal.boringcode.dev once that domain's CNAME is in place.
-BETTER_AUTH_URL = "https://boring-signal-admin.pages.dev"
+BETTER_AUTH_URL = "https://admin.signal.boringcode.dev"
 ADMIN_SEED_EMAIL = "phatpham9@gmail.com"
 CLOUDFLARE_ACCOUNT_ID = "b4bfdf5e220d6c0b22e39b54f8b59c96"
 

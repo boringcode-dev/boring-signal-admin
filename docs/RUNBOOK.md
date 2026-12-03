@@ -57,12 +57,11 @@ worker console instead of sending. Production fails closed.
 
 ### Domain
 
-`admin.signal.boringcode.dev` is attached to the Pages project, but it needs a
-proxied CNAME to `boring-signal-admin.pages.dev` in the `boringcode.dev` zone
-before it verifies. Until then, `BETTER_AUTH_URL` in `wrangler.toml` points at
-`https://boring-signal-admin.pages.dev` so magic links resolve. Switch it back
-to the custom domain (and redeploy) once the CNAME is in place. Keep the value
-equal to the origin users actually visit: Better Auth builds link URLs from it.
+`admin.signal.boringcode.dev` is the canonical origin. It is attached to the
+Pages project and mapped by a proxied CNAME to
+`boring-signal-admin.pages.dev` in the `boringcode.dev` zone. Keep
+`BETTER_AUTH_URL` in `wrangler.toml` equal to it: Better Auth builds
+magic-link URLs from that value, and the Turnstile widget is scoped to it.
 
 ## Database
 
