@@ -38,6 +38,10 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          # Public Turnstile site key, baked into the SPA bundle. Without it
+          # the login form has no widget and the API rejects every login.
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
 
       - name: Validate Cloudflare credentials are configured
         env:

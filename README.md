@@ -15,7 +15,9 @@ Web-based admin for [Boring Signal](https://github.com/boringcode-dev/boring-sig
 - **Email**: Cloudflare Email Sending
 - **UI**: Tailwind CSS v4 + shadcn-style source components + TanStack Query
 
-See [`docs/PROPOSAL.md`](docs/PROPOSAL.md) for the approved architecture.
+See [`docs/PROPOSAL.md`](docs/PROPOSAL.md) for the approved architecture and
+[`docs/RUNBOOK.md`](docs/RUNBOOK.md) for first-time Cloudflare setup, secrets,
+and adding an admin.
 
 ## Local development
 
