@@ -1,4 +1,12 @@
-import { LayoutDashboard, Rss, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  Bookmark,
+  FileText,
+  LayoutDashboard,
+  Newspaper,
+  Rss,
+  type LucideIcon,
+} from "lucide-react";
 
 export interface NavItem {
   to: string;
@@ -9,5 +17,9 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/sources", label: "Sources", icon: Activity },
   { to: "/feeds", label: "Feeds", icon: Rss },
+  { to: "/items", label: "Items", icon: Newspaper },
+  { to: "/digests", label: "Digests", icon: FileText },
+  { to: "/saved", label: "Saved", icon: Bookmark },
 ];
