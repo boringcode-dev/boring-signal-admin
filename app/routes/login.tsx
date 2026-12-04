@@ -51,9 +51,11 @@ export default function Login() {
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center justify-center gap-2">
-          <Radio className="size-5" aria-hidden />
-          <span className="text-sm font-semibold tracking-tight">
+        <div className="mb-6 flex flex-col items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
+            <Radio className="size-5" aria-hidden />
+          </span>
+          <span className="text-base font-semibold tracking-tight">
             signal<span className="text-muted-foreground">.admin</span>
           </span>
         </div>

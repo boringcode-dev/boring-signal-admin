@@ -4,8 +4,12 @@ import {
   Download,
   FlaskConical,
   Loader2,
+  Pause,
   Pencil,
+  Play,
   Plus,
+  Rss,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -22,6 +26,9 @@ import type {
   OpmlImportResponse,
 } from "@shared/feeds";
 
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -31,8 +38,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -43,6 +52,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError, apiFetch } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 export function meta() {
   return [{ title: "Feeds · Boring Signal Admin" }];
@@ -59,6 +69,8 @@ export default function Feeds() {
   const cap = feedsQuery.data?.cap ?? MAX_FEEDS_PER_INSTANCE;
   const atCap = feeds.length >= cap;
 
+  const [formOpen, setFormOpen] = useState(false);
+  const [formMode, setFormMode] = useState<"one" | "opml">("one");
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [opml, setOpml] = useState("");
@@ -66,6 +78,7 @@ export default function Feeds() {
     null,
   );
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [bulkConfirm, setBulkConfirm] = useState(false);
   const [preview, setPreview] = useState<FeedPreviewResponse | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
 
@@ -91,6 +104,7 @@ export default function Feeds() {
       setUrl("");
       setTitle("");
       setPreview(null);
+      setFormOpen(false);
       toast.success("Feed added");
       await invalidateFeeds();
     },
@@ -161,6 +175,7 @@ export default function Feeds() {
         body: JSON.stringify(action),
       }),
     onSuccess: async (result) => {
+      setBulkConfirm(false);
       const skipped = result.results.filter(
         (entry) => entry.outcome === "missing" || entry.outcome === "busy",
       ).length;
@@ -179,12 +194,8 @@ export default function Feeds() {
   function runBulk(action: BulkFeedAction) {
     const ids = [...selected];
     if (ids.length === 0) return;
-    if (
-      action === "delete" &&
-      !window.confirm(
-        `Delete ${ids.length} feed${ids.length === 1 ? "" : "s"} and their items?`,
-      )
-    ) {
+    if (action === "delete") {
+      setBulkConfirm(true);
       return;
     }
     bulkAction.mutate({ action, ids });
@@ -247,8 +258,9 @@ export default function Feeds() {
     addFeed.mutate();
   }
 
-  function onTestFeed() {
-    testFeed.mutate(url.trim());
+  function onSubmitImport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    importOpml.mutate();
   }
 
   function toggleSelected(id: number) {
@@ -269,120 +281,30 @@ export default function Feeds() {
     );
   }
 
-  function onSubmitImport(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    importOpml.mutate();
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Feeds</h1>
-          <p className="text-sm text-muted-foreground">
-            Add, pause, and remove the sources boring-signal refreshes.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <a
-            href="/api/feeds/export"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Export OPML
-          </a>
-          <Badge variant={atCap ? "warning" : "secondary"}>
-            {feeds.length} / {cap} feeds
-          </Badge>
-        </div>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Add a feed</CardTitle>
-          <CardDescription>
-            An RSS or Atom URL. The first refresh is queued immediately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            onSubmit={onSubmitAdd}
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          >
-            <div className="flex-1 space-y-2">
-              <Label htmlFor="feed-url">Feed URL</Label>
-              <Input
-                id="feed-url"
-                type="url"
-                required
-                value={url}
-                onChange={(event) => {
-                  setUrl(event.target.value);
-                  setPreview(null);
-                }}
-                placeholder="https://example.com/feed.xml"
-                disabled={atCap || addFeed.isPending}
-              />
-            </div>
-            <div className="space-y-2 sm:w-56">
-              <Label htmlFor="feed-title">Title (optional)</Label>
-              <Input
-                id="feed-title"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Example Blog"
-                disabled={atCap || addFeed.isPending}
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onTestFeed}
-                disabled={atCap || testFeed.isPending || url.trim() === ""}
-              >
-                {testFeed.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                ) : (
-                  <FlaskConical className="size-4" aria-hidden />
-                )}
-                Test
-              </Button>
-              <Button
-                type="submit"
-                disabled={atCap || addFeed.isPending || url.trim() === ""}
-              >
-                {addFeed.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                ) : (
-                  <Plus className="size-4" aria-hidden />
-                )}
-                Add feed
-              </Button>
-            </div>
-          </form>
-          {preview ? (
-            <p
-              className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
-              role="status"
+      <PageHeader
+        title="Feeds"
+        description="Add, pause, and remove the sources boring-signal refreshes."
+        actions={
+          <>
+            <Badge variant={atCap ? "warning" : "secondary"}>
+              {feeds.length} / {cap} feeds
+            </Badge>
+            <a
+              href="/api/feeds/export"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
             >
-              <Badge variant="secondary">{preview.format.toUpperCase()}</Badge>
-              <span className="font-medium text-foreground">
-                {preview.title}
-              </span>
-              <span>
-                {preview.itemCount} item
-                {preview.itemCount === 1 ? "" : "s"}
-              </span>
-            </p>
-          ) : null}
-          {atCap ? (
-            <p className="mt-3 text-sm text-muted-foreground" role="status">
-              The {cap}-feed limit is reached. Remove a feed to add another.
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
+              <Download className="size-4" aria-hidden />
+              Export OPML
+            </a>
+            <Button size="sm" onClick={() => setFormOpen(true)}>
+              <Plus className="size-4" aria-hidden />
+              Add feed
+            </Button>
+          </>
+        }
+      />
 
       <Card>
         <CardHeader>
@@ -399,9 +321,22 @@ export default function Feeds() {
               <Skeleton className="h-8 w-full" />
             </div>
           ) : feedsQuery.isError ? (
-            <p className="text-sm text-destructive" role="alert">
-              Could not load feeds: {feedsQuery.error.message}
-            </p>
+            <ErrorState
+              message={`Could not load feeds: ${feedsQuery.error.message}`}
+              onRetry={() => void feedsQuery.refetch()}
+            />
+          ) : feeds.length === 0 ? (
+            <EmptyState
+              icon={Rss}
+              title="No feeds yet"
+              description="Add an RSS or Atom URL, or import an OPML document to get started."
+              action={
+                <Button size="sm" onClick={() => setFormOpen(true)}>
+                  <Plus className="size-4" aria-hidden />
+                  Add feed
+                </Button>
+              }
+            />
           ) : (
             <div className="space-y-3">
               {selected.size > 0 ? (
@@ -456,7 +391,7 @@ export default function Feeds() {
                         aria-label="Select all feeds"
                         checked={allSelected}
                         onChange={toggleAllSelected}
-                        className="size-4 cursor-pointer rounded border-input"
+                        className="size-4 cursor-pointer accent-primary"
                       />
                     </TableHead>
                     <TableHead>Title</TableHead>
@@ -468,35 +403,24 @@ export default function Feeds() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {feeds.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={7}
-                        className="py-8 text-center text-muted-foreground"
-                      >
-                        No feeds yet. Add one above or import an OPML file.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    feeds.map((feed) => (
-                      <FeedRow
-                        key={feed.id}
-                        feed={feed}
-                        selected={selected.has(feed.id)}
-                        confirming={confirmingId === feed.id}
-                        busy={toggleFeed.isPending || deleteFeed.isPending}
-                        saving={editFeed.isPending}
-                        onSelect={() => toggleSelected(feed.id)}
-                        onToggle={() => toggleFeed.mutate(feed)}
-                        onConfirm={() => setConfirmingId(feed.id)}
-                        onCancel={() => setConfirmingId(null)}
-                        onDelete={() => deleteFeed.mutate(feed.id)}
-                        onSave={(changes, onSaved) =>
-                          saveFeed(feed.id, changes, onSaved)
-                        }
-                      />
-                    ))
-                  )}
+                  {feeds.map((feed) => (
+                    <FeedRow
+                      key={feed.id}
+                      feed={feed}
+                      selected={selected.has(feed.id)}
+                      confirming={confirmingId === feed.id}
+                      busy={toggleFeed.isPending || deleteFeed.isPending}
+                      saving={editFeed.isPending}
+                      onSelect={() => toggleSelected(feed.id)}
+                      onToggle={() => toggleFeed.mutate(feed)}
+                      onConfirm={() => setConfirmingId(feed.id)}
+                      onCancel={() => setConfirmingId(null)}
+                      onDelete={() => deleteFeed.mutate(feed.id)}
+                      onSave={(changes, onSaved) =>
+                        saveFeed(feed.id, changes, onSaved)
+                      }
+                    />
+                  ))}
                 </TableBody>
               </Table>
             </div>
@@ -504,50 +428,176 @@ export default function Feeds() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Import OPML</CardTitle>
-          <CardDescription>
-            Paste an OPML document to add every feed it contains. Duplicates and
-            feeds past the cap are skipped.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={onSubmitImport} className="space-y-3">
+      <Sheet
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setPreview(null);
+        }}
+        title="Add feeds"
+        description="Subscribe to a single feed or import a whole OPML document."
+        className="max-w-lg"
+      >
+        <div className="mb-5 inline-flex rounded-md border p-0.5">
+          <button
+            type="button"
+            aria-pressed={formMode === "one"}
+            onClick={() => setFormMode("one")}
+            className={cn(
+              "rounded px-3 py-1.5 text-sm font-medium transition-colors",
+              formMode === "one"
+                ? "bg-secondary text-secondary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Single feed
+          </button>
+          <button
+            type="button"
+            aria-pressed={formMode === "opml"}
+            onClick={() => setFormMode("opml")}
+            className={cn(
+              "rounded px-3 py-1.5 text-sm font-medium transition-colors",
+              formMode === "opml"
+                ? "bg-secondary text-secondary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Import OPML
+          </button>
+        </div>
+
+        {formMode === "one" ? (
+          <form onSubmit={onSubmitAdd} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="opml">OPML</Label>
+              <Label htmlFor="feed-url">Feed URL</Label>
+              <Input
+                id="feed-url"
+                type="url"
+                required
+                value={url}
+                onChange={(event) => {
+                  setUrl(event.target.value);
+                  setPreview(null);
+                }}
+                placeholder="https://example.com/feed.xml"
+                disabled={addFeed.isPending}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="feed-title">Title (optional)</Label>
+              <Input
+                id="feed-title"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Example Blog"
+                disabled={addFeed.isPending}
+              />
+            </div>
+
+            {preview ? (
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm"
+                role="status"
+              >
+                <Badge variant="secondary">
+                  {preview.format.toUpperCase()}
+                </Badge>
+                <span className="font-medium">{preview.title}</span>
+                <span className="text-muted-foreground">
+                  {preview.itemCount} item
+                  {preview.itemCount === 1 ? "" : "s"}
+                </span>
+              </div>
+            ) : null}
+
+            {atCap ? (
+              <p className="text-sm text-muted-foreground">
+                The {cap}-feed limit is reached. Remove a feed to add another.
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => testFeed.mutate(url.trim())}
+                disabled={testFeed.isPending || url.trim() === ""}
+              >
+                {testFeed.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <FlaskConical className="size-4" aria-hidden />
+                )}
+                Test
+              </Button>
+              <Button
+                type="submit"
+                disabled={atCap || addFeed.isPending || url.trim() === ""}
+              >
+                {addFeed.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Plus className="size-4" aria-hidden />
+                )}
+                Add feed
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={onSubmitImport} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="opml">OPML document</Label>
               <textarea
                 id="opml"
-                rows={6}
+                rows={10}
                 value={opml}
                 onChange={(event) => setOpml(event.target.value)}
                 placeholder={'<?xml version="1.0"?><opml version="2.0">…'}
                 disabled={atCap || importOpml.isPending}
-                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
               />
+              <p className="text-xs text-muted-foreground">
+                Duplicates and feeds past the cap are skipped.
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="submit"
-                disabled={atCap || importOpml.isPending || opml.trim() === ""}
+
+            {importResult ? (
+              <p
+                className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground"
+                role="status"
               >
-                {importOpml.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                ) : (
-                  <Upload className="size-4" aria-hidden />
-                )}
-                Import OPML
-              </Button>
-              {importResult ? (
-                <p className="text-sm text-muted-foreground" role="status">
-                  Added {importResult.added}, duplicates{" "}
-                  {importResult.duplicates}, skipped {importResult.skipped}.
-                </p>
-              ) : null}
-            </div>
+                Added {importResult.added}, duplicates {importResult.duplicates}
+                , skipped {importResult.skipped}.
+              </p>
+            ) : null}
+
+            <Button
+              type="submit"
+              disabled={atCap || importOpml.isPending || opml.trim() === ""}
+            >
+              {importOpml.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <Upload className="size-4" aria-hidden />
+              )}
+              Import OPML
+            </Button>
           </form>
-        </CardContent>
-      </Card>
+        )}
+      </Sheet>
+
+      <ConfirmDialog
+        open={bulkConfirm}
+        onOpenChange={setBulkConfirm}
+        title={`Delete ${selected.size} feed${selected.size === 1 ? "" : "s"}?`}
+        description="Their stored items are deleted with them. This cannot be undone."
+        confirmLabel="Delete feeds"
+        busy={bulkAction.isPending}
+        onConfirm={() =>
+          bulkAction.mutate({ action: "delete", ids: [...selected] })
+        }
+      />
     </div>
   );
 }
@@ -611,7 +661,7 @@ function FeedRow({
           aria-label={`Select ${feed.title}`}
           checked={selected}
           onChange={onSelect}
-          className="size-4 cursor-pointer rounded border-input"
+          className="size-4 cursor-pointer accent-primary"
         />
       </TableCell>
       <TableCell className="font-medium">
@@ -626,7 +676,7 @@ function FeedRow({
           feed.title
         )}
       </TableCell>
-      <TableCell className="max-w-72">
+      <TableCell>
         {editing ? (
           <Input
             aria-label="Feed URL"
@@ -640,7 +690,8 @@ function FeedRow({
             href={feed.url}
             target="_blank"
             rel="noreferrer noopener"
-            className="break-all underline underline-offset-2"
+            title={feed.url}
+            className="block max-w-[34ch] truncate text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
           >
             {feed.url}
           </a>
@@ -664,13 +715,13 @@ function FeedRow({
         )}
       </TableCell>
       <TableCell>
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-1">
           {editing ? (
             <>
               <Button
                 size="sm"
                 onClick={save}
-                disabled={saving || draftUrl.trim() === ""}
+                disabled={saving || !draftUrl.trim()}
               >
                 {saving ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -701,29 +752,43 @@ function FeedRow({
           ) : (
             <>
               <Button
-                size="sm"
-                variant="outline"
+                size="icon"
+                variant="ghost"
+                className="size-8"
                 onClick={startEditing}
                 disabled={busy}
+                aria-label={`Edit ${feed.title}`}
+                title="Edit"
               >
                 <Pencil className="size-4" aria-hidden />
-                Edit
               </Button>
               <Button
-                size="sm"
-                variant="outline"
+                size="icon"
+                variant="ghost"
+                className="size-8"
                 onClick={onToggle}
                 disabled={busy}
+                aria-label={
+                  feed.enabled ? `Pause ${feed.title}` : `Enable ${feed.title}`
+                }
+                title={feed.enabled ? "Pause" : "Enable"}
               >
-                {feed.enabled ? "Pause" : "Enable"}
+                {feed.enabled ? (
+                  <Pause className="size-4" aria-hidden />
+                ) : (
+                  <Play className="size-4" aria-hidden />
+                )}
               </Button>
               <Button
-                size="sm"
-                variant="outline"
+                size="icon"
+                variant="ghost"
+                className="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 onClick={onConfirm}
                 disabled={busy}
+                aria-label={`Delete ${feed.title}`}
+                title="Delete"
               >
-                Delete
+                <Trash2 className="size-4" aria-hidden />
               </Button>
             </>
           )}

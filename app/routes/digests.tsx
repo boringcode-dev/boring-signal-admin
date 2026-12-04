@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 
 import type { DigestDto } from "@shared/reads";
 
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -93,30 +96,28 @@ export default function Digests() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Digests</h1>
-          <p className="text-sm text-muted-foreground">
-            Generated briefings, newest window first.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href="/api/digests/export?format=csv"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Export CSV
-          </a>
-          <a
-            href="/api/digests/export?format=json"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Export JSON
-          </a>
-        </div>
-      </div>
+      <PageHeader
+        title="Digests"
+        description="Generated briefings, newest window first."
+        actions={
+          <>
+            <a
+              href="/api/digests/export?format=csv"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Download className="size-4" aria-hidden />
+              Export CSV
+            </a>
+            <a
+              href="/api/digests/export?format=json"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Download className="size-4" aria-hidden />
+              Export JSON
+            </a>
+          </>
+        }
+      />
 
       {digests.isPending ? (
         <div className="space-y-4">
@@ -124,13 +125,16 @@ export default function Digests() {
           <Skeleton className="h-32 w-full" />
         </div>
       ) : digests.isError ? (
-        <p className="text-sm text-destructive" role="alert">
-          Could not load digests: {digests.error.message}
-        </p>
+        <ErrorState
+          message={`Could not load digests: ${digests.error.message}`}
+          onRetry={() => void digests.refetch()}
+        />
       ) : digests.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No digests have been generated yet.
-        </p>
+        <EmptyState
+          icon={FileText}
+          title="No digests yet"
+          description="Generated briefings appear here once the digest window runs."
+        />
       ) : (
         <div className="space-y-4">
           {digests.data.map((digest) => (

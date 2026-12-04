@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Loader2, UserPlus } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -14,6 +20,9 @@ import type {
 } from "@shared/admins";
 import { ADMIN_ROLES } from "@shared/admins";
 
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +34,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -135,12 +145,10 @@ export default function Admins() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Admins</h1>
-        <p className="text-sm text-muted-foreground">
-          Manage who can sign in, their roles, and their active sessions.
-        </p>
-      </div>
+      <PageHeader
+        title="Admins"
+        description="Manage who can sign in, their roles, and their active sessions."
+      />
 
       <Card>
         <CardHeader>
@@ -180,19 +188,18 @@ export default function Admins() {
             </div>
             <div className="space-y-2 sm:w-32">
               <Label htmlFor="admin-role">Role</Label>
-              <select
+              <Select
                 id="admin-role"
                 value={role}
                 onChange={(event) => setRole(event.target.value as AdminRole)}
                 disabled={invite.isPending}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {ADMIN_ROLES.map((value) => (
                   <option key={value} value={value}>
                     {value}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <Button
               type="submit"
@@ -225,9 +232,16 @@ export default function Admins() {
               <Skeleton className="h-8 w-full" />
             </div>
           ) : adminsQuery.isError ? (
-            <p className="text-sm text-destructive" role="alert">
-              Could not load admins: {adminsQuery.error.message}
-            </p>
+            <ErrorState
+              message={`Could not load admins: ${adminsQuery.error.message}`}
+              onRetry={() => void adminsQuery.refetch()}
+            />
+          ) : admins.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="No admin accounts"
+              description="Invite an admin above to grant console access."
+            />
           ) : (
             <Table>
               <TableHeader>
@@ -243,49 +257,38 @@ export default function Admins() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {admins.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className="py-8 text-center text-muted-foreground"
-                    >
-                      No admin accounts.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  admins.map((admin) => (
-                    <AdminRow
-                      key={admin.id}
-                      admin={admin}
-                      isSelf={admin.id === currentUserId}
-                      expanded={expandedId === admin.id}
-                      busy={update.isPending || revokeAll.isPending}
-                      onToggle={() =>
-                        setExpandedId(expandedId === admin.id ? null : admin.id)
-                      }
-                      onRole={() =>
-                        update.mutate({
-                          id: admin.id,
-                          body: {
-                            role: admin.role === "admin" ? "user" : "admin",
-                          },
-                        })
-                      }
-                      onBan={() =>
-                        update.mutate({
-                          id: admin.id,
-                          body: admin.banned
-                            ? { banned: false }
-                            : {
-                                banned: true,
-                                banReason: "Banned from the admin console",
-                              },
-                        })
-                      }
-                      onRevokeAll={() => revokeAll.mutate(admin.id)}
-                    />
-                  ))
-                )}
+                {admins.map((admin) => (
+                  <AdminRow
+                    key={admin.id}
+                    admin={admin}
+                    isSelf={admin.id === currentUserId}
+                    expanded={expandedId === admin.id}
+                    busy={update.isPending || revokeAll.isPending}
+                    onToggle={() =>
+                      setExpandedId(expandedId === admin.id ? null : admin.id)
+                    }
+                    onRole={() =>
+                      update.mutate({
+                        id: admin.id,
+                        body: {
+                          role: admin.role === "admin" ? "user" : "admin",
+                        },
+                      })
+                    }
+                    onBan={() =>
+                      update.mutate({
+                        id: admin.id,
+                        body: admin.banned
+                          ? { banned: false }
+                          : {
+                              banned: true,
+                              banReason: "Banned from the admin console",
+                            },
+                      })
+                    }
+                    onRevokeAll={() => revokeAll.mutate(admin.id)}
+                  />
+                ))}
               </TableBody>
             </Table>
           )}
@@ -350,7 +353,10 @@ function AdminRow({
         <TableCell className="whitespace-nowrap text-muted-foreground">
           {formatDateTime(admin.lastSignInAt)}
         </TableCell>
-        <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+        <TableCell
+          className="max-w-40 truncate whitespace-nowrap font-mono text-xs text-muted-foreground"
+          title={admin.lastIp ?? undefined}
+        >
           {admin.lastIp ?? "—"}
         </TableCell>
         <TableCell>
@@ -477,7 +483,10 @@ function AdminSessions({
                 <TableCell className="whitespace-nowrap text-muted-foreground">
                   {formatDateTime(item.expiresAt)}
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono text-xs">
+                <TableCell
+                  className="max-w-40 truncate whitespace-nowrap font-mono text-xs"
+                  title={item.ipAddress ?? undefined}
+                >
                   {item.ipAddress ?? "—"}
                 </TableCell>
                 <TableCell
