@@ -21,6 +21,12 @@ export const AUDIT_ACTIONS = [
   "refresh",
   "saved.purge",
   "saved.retention_run",
+  "admin.invite",
+  "admin.role",
+  "admin.ban",
+  "admin.unban",
+  "admin.session_revoke",
+  "admin.session_revoke_all",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
