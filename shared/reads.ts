@@ -54,6 +54,11 @@ export interface SourceHealthDto {
   stale: boolean;
 }
 
+/** Item browse order. Search results stay relevance-first; `sort` breaks ties. */
+export const ITEM_SORT_VALUES = ["recency", "score"] as const;
+
+export type ItemSort = (typeof ITEM_SORT_VALUES)[number];
+
 export interface ItemDto {
   id: number;
   source: string;
