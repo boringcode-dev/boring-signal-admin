@@ -16,9 +16,11 @@ import type {
   OpmlImportResponse,
 } from "@shared/feeds";
 
+import { auditActor, recordAudit } from "../audit";
 import {
   addFeedEntry,
   d1FeedStore,
+  getFeed,
   importOpmlEntries,
   listFeeds,
   removeFeedGuarded,
@@ -85,6 +87,12 @@ feedsRoutes.post("/feeds", async (c) => {
   const { published } = await publishRefreshes(c.env.REFRESH_QUEUE, [
     `feed:${outcome.feed.id}`,
   ]);
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.add",
+    target: `feed:${outcome.feed.id}`,
+    after: outcome.feed,
+  });
   const body: AddFeedResponse = {
     feed: outcome.feed,
     refreshScheduled: published > 0,
@@ -103,6 +111,7 @@ feedsRoutes.delete("/feeds/:id", async (c) => {
     );
   }
 
+  const before = await getFeed(c.env.DB_SIGNAL, id);
   const outcome = await removeFeedGuarded(
     d1FeedStore(c.env.DB_SIGNAL),
     id,
@@ -119,6 +128,12 @@ feedsRoutes.delete("/feeds/:id", async (c) => {
   if (outcome === "missing") {
     return problemResponse(c, 404, "Not Found", "feed not found");
   }
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.remove",
+    target: `feed:${id}`,
+    before,
+  });
   return c.body(null, 204);
 });
 
@@ -138,6 +153,13 @@ feedsRoutes.patch("/feeds/:id", async (c) => {
   if (!feed) {
     return problemResponse(c, 404, "Not Found", "feed not found");
   }
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.toggle",
+    target: `feed:${id}`,
+    before: { enabled: !enabled },
+    after: feed,
+  });
   return c.json(feed);
 });
 
@@ -167,6 +189,17 @@ feedsRoutes.post("/feeds/opml", async (c) => {
     c.env.REFRESH_QUEUE,
     summary.created.map((feed) => `feed:${feed.id}`),
   );
+
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.opml_import",
+    target: "opml",
+    after: {
+      added: summary.added,
+      duplicates: summary.duplicates,
+      skipped: summary.skipped,
+    },
+  });
 
   const body: OpmlImportResponse = {
     added: summary.added,

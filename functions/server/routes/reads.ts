@@ -8,6 +8,7 @@ import { z } from "zod";
 import { paginationSchema, refreshRequestSchema } from "@shared/contracts";
 import type { RefreshResult } from "@shared/reads";
 
+import { auditActor, recordAudit } from "../audit";
 import {
   getDashboard,
   listDigests,
@@ -108,5 +109,11 @@ readsRoutes.post("/refresh", async (c) => {
     sources: receipt.sources.filter((source) => !failed.has(source)),
     failedSources: receipt.failedSources,
   };
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "refresh",
+    target: requested ?? "all",
+    after: body,
+  });
   return c.json(body);
 });
