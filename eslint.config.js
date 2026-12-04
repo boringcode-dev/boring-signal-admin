@@ -37,6 +37,7 @@ export default tseslint.config(
   {
     files: [
       "functions/**/*.ts",
+      "workers/**/*.ts",
       "db/**/*.ts",
       "shared/**/*.ts",
       "tests/**/*.ts",

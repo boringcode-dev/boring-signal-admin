@@ -1,0 +1,29 @@
+# Standalone scheduled Worker for stalled-source alerting. Deployed separately
+# from the Pages project; see docs/RUNBOOK.md.
+#
+# The D1 IDs mirror the root wrangler.toml. `source_alert_state` lives in the
+# admin database and is created by db/migrations/0004_source_alert_state.sql,
+# applied through the root config (`npm run db:migrate:remote`).
+
+name = "boring-signal-alerts"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["0 * * * *"]
+
+[[d1_databases]]
+binding = "DB_SIGNAL"
+database_name = "boring-signal"
+database_id = "085fdcd6-5e07-475c-979f-b89c7add0bc1"
+
+[[d1_databases]]
+binding = "DB_ADMIN"
+database_name = "boring-signal-admin"
+database_id = "0351fab6-5776-4454-b890-c9048e288ba7"
+
+[vars]
+CLOUDFLARE_ACCOUNT_ID = "b4bfdf5e220d6c0b22e39b54f8b59c96"
+
+# Secret (set with `wrangler secret put ... --config workers/alerts/wrangler.toml`):
+#   EMAIL_API_TOKEN  Cloudflare API token with Email Sending permission
