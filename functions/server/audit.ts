@@ -19,6 +19,8 @@ export const AUDIT_ACTIONS = [
   "feed.toggle",
   "feed.opml_import",
   "refresh",
+  "saved.purge",
+  "saved.retention_run",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

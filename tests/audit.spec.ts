@@ -180,6 +180,8 @@ describe("AUDIT_ACTIONS", () => {
       "feed.toggle",
       "feed.opml_import",
       "refresh",
+      "saved.purge",
+      "saved.retention_run",
     ]);
   });
 });
