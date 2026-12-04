@@ -178,6 +178,7 @@ describe("AUDIT_ACTIONS", () => {
       "feed.add",
       "feed.remove",
       "feed.toggle",
+      "feed.update",
       "feed.opml_import",
       "refresh",
       "saved.purge",
