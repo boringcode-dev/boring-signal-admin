@@ -1,15 +1,15 @@
 # Implementation Plan
 
-Splits the approved [proposal](PROPOSAL.md) into reviewable PRs. Each PR is
-independently shippable; later PRs stack on the foundation.
+Status as of 2026-12-04. The foundation and every roadmap feature below are
+merged to `main`.
 
-## PR 1 — Foundation and authentication (this PR)
+## Shipped
 
-Proposal milestones **M1** and **M2**.
+### Foundation and authentication (M1–M2)
 
 - Vite + React Router 8 SPA mode, strict TypeScript, ESLint + Prettier.
 - Tailwind v4, shadcn-style primitives, TanStack Query, app shell, login page.
-- Hono app on `/api/*` with a session + `admin` role gate.
+- Hono `/api/*` with a session + `admin` role gate.
 - Better Auth magic link on the admin D1: single-use hashed tokens, 10-minute
   expiry, `disableSignUp`, admin plugin.
 - Cloudflare Email Sending transport behind `sendMagicLink`.
@@ -18,35 +18,59 @@ Proposal milestones **M1** and **M2**.
 - CI (lint, format, typecheck, test, local migrations, build with CSP hashing
   and a bundle budget) and a Pages deploy workflow.
 
-## PR 2 — Read-only screens (M3)
-
-Stacked on PR 1. Owns:
+### Read-only screens (M3)
 
 - `functions/server/d1-read.ts` — SELECT repository over boring-signal's D1.
 - `functions/server/routes/reads.ts` — `/dashboard`, `/sources`, `/items`,
   `/digests`, `/saved`.
-- `app/routes/{sources,items,digests,saved}.tsx` and their nav entries.
+- `app/routes/{sources,items,digests,saved}.tsx` and nav entries.
 
-Reads `items`, `sync_state`, `feeds`, `feed_icons`, `digests`,
-`saved_articles`. Charts through shadcn/Recharts, tables through TanStack
-Table. No writes.
+### Feed management and refresh (M4)
 
-## PR 3 — Feed management and refresh (M4)
-
-Stacked on PR 1. Owns:
-
-- `functions/server/d1-feeds.ts` — the pinned feed-mutation contract:
-  20-feed cap at the write path, dedupe by URL, lock-guarded removal
-  (`feed:<id>`), and one `DB.batch` per mutation.
-- `functions/server/queue.ts` — producer-only `REFRESH_QUEUE` publisher
-  emitting `{ version: 1, source, runId, weekly: false }`.
+- `functions/server/d1-feeds.ts` — 20-feed cap at the write path, dedupe by
+  URL, lock-guarded removal (`feed:<id>`), one `DB.batch` per mutation.
+- `functions/server/queue.ts` — producer-only `REFRESH_QUEUE` publisher.
 - `functions/server/routes/feeds.ts` — list/add/remove/toggle/OPML/refresh.
-- `app/routes/feeds.tsx` and the refresh controls on the dashboard.
 - Contract tests mirroring boring-signal's `feedsAdmin.spec.ts` and
   `refreshQueue.spec.ts`.
 
-## Later (M5)
+### Roadmap features (issues #6–#15)
 
-Preview deploys per PR, a Playwright login E2E, Lighthouse smoke against the
-preview URL, and the boring-signal-side removal of its public feed endpoints
-once PR 3 lands.
+| Issue | Feature                                 | PR  |
+| ----- | --------------------------------------- | --- |
+| #6    | Refresh receipts and run history        | #17 |
+| #7    | Audit log for admin mutations           | #16 |
+| #8    | Items detail drawer and URL filters     | #18 |
+| #9    | Trend charts from existing D1 data      | #20 |
+| #10   | Stalled-source alerting Worker          | #19 |
+| #11   | Admin and session management            | #24 |
+| #12   | Feed editing, bulk actions, URL preview | #25 |
+| #13   | Export and backup                       | #21 |
+| #14   | System and free-tier budget page        | #23 |
+| #15   | Saved-article purge and retention       | #22 |
+
+Migrations `0002`–`0005` are applied remotely. The `boring-signal-alerts`
+Worker is deployed separately from the Pages project.
+
+## Pending
+
+### M5 hardening
+
+- **Preview deploys per PR** — add a `pull_request` workflow that builds and
+  runs `wrangler pages deploy build/client --branch "$GITHUB_HEAD_REF"`, then
+  comments the resulting `*.pages.dev` URL on the PR. Decide the preview
+  D1/binding and Turnstile/`BETTER_AUTH_URL` story first.
+- **Playwright login E2E** — cover magic-link sign-in and the authed shell in
+  CI.
+- **Lighthouse smoke** against the preview URL.
+- **Remove boring-signal's public feed endpoints** (`POST /api/feeds`,
+  `DELETE /api/feeds/:id`, `POST /api/feeds/opml`, and `POST /api/refresh` if
+  unused) in that repository now that this admin is the only feed writer.
+
+### Deferred (proposal)
+
+- CF Access as a second gate.
+- Runtime config editing (`SIGNAL_*` vars) — env-bound; editing requires a
+  Cloudflare API token with write scope, so it stays out of scope.
+- Extract the shared feed-mutation and queue contract into a package if the
+  duplicated contract ever drifts.
