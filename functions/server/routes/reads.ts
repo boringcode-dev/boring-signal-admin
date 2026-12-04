@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { paginationSchema, refreshRequestSchema } from "@shared/contracts";
 
+import { auditActor, recordAudit } from "../audit";
 import {
   getDashboard,
   listDigests,
@@ -90,7 +91,16 @@ readsRoutes.post("/refresh", async (c) => {
   }
 
   const targets = requested ? [requested] : configured;
-  return c.json(
-    await publishRefreshes(c.env.REFRESH_QUEUE, targets, Date.now()),
+  const result = await publishRefreshes(
+    c.env.REFRESH_QUEUE,
+    targets,
+    Date.now(),
   );
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "refresh",
+    target: requested ?? "all",
+    after: result,
+  });
+  return c.json(result);
 });
