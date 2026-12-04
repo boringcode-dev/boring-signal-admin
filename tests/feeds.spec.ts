@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   addFeedEntry,
+  bulkRemoveFeeds,
+  bulkSetEnabled,
   feedRemovalStatements,
+  feedUpdateStatement,
   importOpmlEntries,
   removeFeedGuarded,
   type FeedEntry,
@@ -65,6 +68,13 @@ class FakeStore implements FeedLockStore {
     const before = this.feeds.length;
     this.feeds = this.feeds.filter((feed) => feed.id !== id);
     return this.feeds.length < before;
+  }
+
+  async setEnabled(id: number, enabled: boolean): Promise<FeedDto | null> {
+    const feed = this.feeds.find((candidate) => candidate.id === id);
+    if (!feed) return null;
+    feed.enabled = enabled;
+    return { ...feed };
   }
 
   async acquireRefreshLock(
@@ -223,6 +233,101 @@ describe("removeFeedGuarded", () => {
     const store = new FakeStore();
 
     await expect(removeFeedGuarded(store, 42, 120)).resolves.toBe("missing");
+  });
+});
+
+describe("bulkSetEnabled", () => {
+  it("reports enabled/paused per feed and missing for unknown ids", async () => {
+    const store = new FakeStore();
+    store.seed("https://a.example/feed", "A");
+    store.seed("https://b.example/feed", "B");
+
+    const results = await bulkSetEnabled(store, [1, 2, 99], false);
+
+    expect(results).toEqual([
+      { id: 1, outcome: "paused" },
+      { id: 2, outcome: "paused" },
+      { id: 99, outcome: "missing" },
+    ]);
+    expect(store.feeds.map((feed) => feed.enabled)).toEqual([false, false]);
+  });
+
+  it("continues past a missing feed and enables the rest", async () => {
+    const store = new FakeStore();
+    store.seed("https://a.example/feed", "A");
+    store.feeds[0]!.enabled = false;
+
+    const results = await bulkSetEnabled(store, [42, 1], true);
+
+    expect(results).toEqual([
+      { id: 42, outcome: "missing" },
+      { id: 1, outcome: "enabled" },
+    ]);
+    expect(store.feeds[0]?.enabled).toBe(true);
+  });
+});
+
+describe("bulkRemoveFeeds", () => {
+  it("removes free feeds, skips a locked one, and reports missing ids", async () => {
+    const store = new FakeStore();
+    store.seed("https://a.example/feed", "A");
+    store.seed("https://b.example/feed", "B");
+    store.holdLock("feed:2");
+
+    const results = await bulkRemoveFeeds(store, [1, 2, 99], 120);
+
+    expect(results).toEqual([
+      { id: 1, outcome: "removed" },
+      { id: 2, outcome: "busy" },
+      { id: 99, outcome: "missing" },
+    ]);
+    expect(store.feeds.map((feed) => feed.id)).toEqual([2]);
+  });
+});
+
+describe("feedUpdateStatement", () => {
+  it("builds a title-only update", () => {
+    const statement = feedUpdateStatement(5, { title: "New title" });
+
+    expect(statement.sql).toBe("UPDATE feeds SET title = ? WHERE id = ?");
+    expect(statement.params).toEqual(["New title", 5]);
+  });
+
+  it("adds the dedupe guard when the URL changes", () => {
+    const statement = feedUpdateStatement(5, {
+      url: "https://b.example/feed",
+      title: "B",
+      siteUrl: "https://b.example",
+    });
+
+    expect(statement.sql).toBe(
+      "UPDATE feeds SET url = ?, title = ?, site_url = ? WHERE id = ? " +
+        "AND NOT EXISTS (SELECT 1 FROM feeds WHERE url = ? AND id <> ?)",
+    );
+    expect(statement.params).toEqual([
+      "https://b.example/feed",
+      "B",
+      "https://b.example",
+      5,
+      "https://b.example/feed",
+      5,
+    ]);
+  });
+
+  it("maps enabled to a 0/1 column value", () => {
+    const statement = feedUpdateStatement(3, {
+      enabled: false,
+      title: "T",
+    });
+
+    expect(statement.sql).toBe(
+      "UPDATE feeds SET title = ?, enabled = ? WHERE id = ?",
+    );
+    expect(statement.params).toEqual(["T", 0, 3]);
+  });
+
+  it("rejects an empty update", () => {
+    expect(() => feedUpdateStatement(1, {})).toThrow(/at least one field/);
   });
 });
 

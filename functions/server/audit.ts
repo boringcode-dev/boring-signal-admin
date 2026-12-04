@@ -17,6 +17,7 @@ export const AUDIT_ACTIONS = [
   "feed.add",
   "feed.remove",
   "feed.toggle",
+  "feed.update",
   "feed.opml_import",
   "refresh",
   "admin.invite",
