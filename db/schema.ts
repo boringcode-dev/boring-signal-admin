@@ -64,3 +64,18 @@ export const verification = sqliteTable("verification", {
   createdAt: text("createdAt").notNull(),
   updatedAt: text("updatedAt").notNull(),
 });
+
+/** Append-only audit trail for admin mutations (see audit.ts). The migration
+ * adds triggers that reject UPDATE and DELETE. */
+export const auditLog = sqliteTable("audit_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  actorUserId: text("actor_user_id").notNull(),
+  actorEmail: text("actor_email").notNull(),
+  action: text("action").notNull(),
+  target: text("target"),
+  beforeJson: text("before_json"),
+  afterJson: text("after_json"),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: text("created_at").notNull(),
+});
