@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = [
   "admin.unban",
   "admin.session_revoke",
   "admin.session_revoke_all",
+  "saved.purge",
+  "saved.retention_run",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

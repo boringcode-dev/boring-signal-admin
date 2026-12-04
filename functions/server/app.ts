@@ -9,6 +9,7 @@ import { auditRoutes } from "./routes/audit";
 import { authRoutes } from "./routes/auth";
 import { feedsRoutes } from "./routes/feeds";
 import { readsRoutes } from "./routes/reads";
+import { savedRetentionRoutes } from "./routes/saved-retention";
 
 export const app = new Hono<AppEnv>().basePath("/api");
 
@@ -47,6 +48,7 @@ app.route("/", readsRoutes);
 app.route("/", feedsRoutes);
 app.route("/", auditRoutes);
 app.route("/", adminsRoutes);
+app.route("/", savedRetentionRoutes);
 
 app.notFound((c) => c.json(problem(404, "Not Found"), 404));
 
