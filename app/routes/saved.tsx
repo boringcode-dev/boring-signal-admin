@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -12,7 +12,7 @@ import {
   type SavedRetentionSetting,
 } from "@shared/saved";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -128,11 +128,20 @@ export default function Saved() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Saved</h1>
-        <p className="text-sm text-muted-foreground">
-          Read-later archive usage per client key, largest first.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Saved</h1>
+          <p className="text-sm text-muted-foreground">
+            Read-later archive usage per client key, largest first.
+          </p>
+        </div>
+        <a
+          href="/api/saved/export?format=csv"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          <Download className="size-4" aria-hidden />
+          Export CSV
+        </a>
       </div>
 
       <Card>

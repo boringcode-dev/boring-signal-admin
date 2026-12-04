@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 
 import type { DigestDto } from "@shared/reads";
 
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -91,11 +93,29 @@ export default function Digests() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Digests</h1>
-        <p className="text-sm text-muted-foreground">
-          Generated briefings, newest window first.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Digests</h1>
+          <p className="text-sm text-muted-foreground">
+            Generated briefings, newest window first.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/digests/export?format=csv"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export CSV
+          </a>
+          <a
+            href="/api/digests/export?format=json"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export JSON
+          </a>
+        </div>
       </div>
 
       {digests.isPending ? (
