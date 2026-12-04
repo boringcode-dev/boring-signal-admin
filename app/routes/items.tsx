@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import type { ItemPage } from "@shared/reads";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,16 +51,40 @@ export default function Items() {
     setOffset(0);
   }
 
+  function exportHref(format: "csv" | "json"): string {
+    const params = new URLSearchParams({ format });
+    if (filters.source) params.set("source", filters.source);
+    return `/api/items/export?${params.toString()}`;
+  }
+
   const data = items.data;
   const busy = items.isFetching;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Items</h1>
-        <p className="text-sm text-muted-foreground">
-          Browse and search the stored feed items.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Items</h1>
+          <p className="text-sm text-muted-foreground">
+            Browse and search the stored feed items.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={exportHref("csv")}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export CSV
+          </a>
+          <a
+            href={exportHref("json")}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export JSON
+          </a>
+        </div>
       </div>
 
       <Card>

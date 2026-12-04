@@ -5,6 +5,7 @@ import { problem } from "@shared/contracts";
 import type { AppEnv } from "./env";
 import { requireAdmin } from "./middleware";
 import { authRoutes } from "./routes/auth";
+import { exportRoutes } from "./routes/export";
 import { feedsRoutes } from "./routes/feeds";
 import { readsRoutes } from "./routes/reads";
 
@@ -43,6 +44,7 @@ app.get("/session", (c) => c.json({ user: c.get("session") }));
 
 app.route("/", readsRoutes);
 app.route("/", feedsRoutes);
+app.route("/", exportRoutes);
 
 app.notFound((c) => c.json(problem(404, "Not Found"), 404));
 
