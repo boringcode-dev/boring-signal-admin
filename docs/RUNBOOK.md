@@ -55,6 +55,28 @@ Resend; nothing else changes.
 With no `EMAIL_API_TOKEN`, local development logs the magic link to the
 worker console instead of sending. Production fails closed.
 
+### Optional analytics (System page)
+
+The System page can show 24-hour D1 and Queue usage from the Cloudflare
+GraphQL Analytics API. This is **optional**: with no token the page reports
+"not configured" and still shows config, table counts, bindings, and build
+metadata.
+
+Create an API token with **Account → Account Analytics → Read**, then store it
+on the Pages project:
+
+```bash
+npx wrangler pages secret put CF_ANALYTICS_API_TOKEN --project-name boring-signal-admin
+```
+
+`CLOUDFLARE_ACCOUNT_ID` (already a plain var) supplies the account scope.
+Nothing else depends on this token; an expired or under-scoped token degrades
+the budget card to an error note without failing `/api/system`.
+
+Pages injects `CF_PAGES_COMMIT_SHA`, `CF_PAGES_BRANCH`, and `CF_PAGES_URL`
+automatically. Set the optional plain var `CF_PAGES_COMMIT_TIME` (an ISO
+timestamp) if you want the build date shown as well.
+
 ### Domain
 
 `admin.signal.boringcode.dev` is the canonical origin. It is attached to the

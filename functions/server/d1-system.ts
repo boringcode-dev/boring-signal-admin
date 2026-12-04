@@ -1,0 +1,101 @@
+// Read-only queries for the System page. `items` is counted from
+// item_counters so the page never scans the largest table; COUNT(*) and
+// column-length sums are limited to the small tables.
+
+import type {
+  BindingHealthDto,
+  BindingHealthStatus,
+  TableUsageDto,
+} from "@shared/system";
+
+interface CountBytesRow {
+  total: number;
+  bytes: number;
+}
+
+interface CounterRow {
+  value: number;
+}
+
+async function checkBinding(db: D1Database): Promise<BindingHealthStatus> {
+  try {
+    await db.prepare("SELECT 1").first();
+    return "ok";
+  } catch {
+    return "error";
+  }
+}
+
+/** Same liveness probe as /health, for both D1 bindings. */
+export async function checkBindings(
+  dbAdmin: D1Database,
+  dbSignal: D1Database,
+): Promise<BindingHealthDto> {
+  const [admin, signal] = await Promise.all([
+    checkBinding(dbAdmin),
+    checkBinding(dbSignal),
+  ]);
+  return { dbAdmin: admin, dbSignal: signal };
+}
+
+/**
+ * Row counts and cheap byte estimates. The byte figures are sums of stored
+ * column lengths (or saved_articles.size_bytes), so they measure row payload,
+ * not index overhead. `items` reports no byte estimate because measuring it
+ * would require a full scan.
+ */
+export async function getTableUsage(db: D1Database): Promise<TableUsageDto[]> {
+  const [feeds, digests, saved, items] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(LENGTH(COALESCE(url, '')) + LENGTH(COALESCE(title, ''))), 0) AS bytes
+         FROM feeds`,
+      )
+      .first<CountBytesRow>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(LENGTH(COALESCE(body_json, ''))), 0) AS bytes
+         FROM digests`,
+      )
+      .first<CountBytesRow>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(size_bytes), 0) AS bytes
+         FROM saved_articles`,
+      )
+      .first<CountBytesRow>(),
+    db
+      .prepare(`SELECT value FROM item_counters WHERE name = 'items_total'`)
+      .first<CounterRow>(),
+  ]);
+
+  return [
+    {
+      name: "feeds",
+      count: feeds?.total ?? 0,
+      estimatedBytes: feeds?.bytes ?? 0,
+      countSource: "count",
+    },
+    {
+      name: "digests",
+      count: digests?.total ?? 0,
+      estimatedBytes: digests?.bytes ?? 0,
+      countSource: "count",
+    },
+    {
+      name: "saved_articles",
+      count: saved?.total ?? 0,
+      estimatedBytes: saved?.bytes ?? 0,
+      countSource: "count",
+    },
+    {
+      name: "items",
+      count: items?.value ?? 0,
+      estimatedBytes: null,
+      countSource: "counter",
+    },
+  ];
+}
