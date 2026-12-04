@@ -17,6 +17,13 @@ export interface Bindings {
   ENVIRONMENT?: string;
   /** Set by Pages on preview deployments. */
   CF_PAGES_URL?: string;
+  /** Deployed build metadata; absent outside a Pages deployment. */
+  CF_PAGES_COMMIT_SHA?: string;
+  CF_PAGES_BRANCH?: string;
+  CF_PAGES_COMMIT_TIME?: string;
+  /** Optional read-scoped (Account Analytics: Read) token for the GraphQL
+   * analytics API. The System page degrades cleanly when it is absent. */
+  CF_ANALYTICS_API_TOKEN?: string;
 }
 
 export interface Variables {
