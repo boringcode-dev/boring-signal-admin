@@ -5,7 +5,7 @@
 // that store and are the only code that touches SQL.
 
 import { MAX_FEEDS_PER_INSTANCE } from "@shared/contracts";
-import type { FeedDto } from "@shared/feeds";
+import type { BulkFeedResult, FeedDto } from "@shared/feeds";
 
 import type { OpmlFeed } from "./opml";
 import { feedSiteUrlFromUrl } from "./url";
@@ -45,7 +45,21 @@ export interface FeedLockStore extends FeedStore {
     ttlSeconds: number,
   ): Promise<string | null>;
   releaseRefreshLock(source: string, token: string): Promise<void>;
+  setEnabled(id: number, enabled: boolean): Promise<FeedDto | null>;
 }
+
+/** Fields a feed update may change. `siteUrl` follows a changed URL. */
+export interface FeedUpdate {
+  enabled?: boolean;
+  title?: string;
+  url?: string;
+  siteUrl?: string;
+}
+
+export type UpdateFeedOutcome =
+  | { kind: "updated"; feed: FeedDto }
+  | { kind: "missing" }
+  | { kind: "conflict" };
 
 export type AddFeedOutcome =
   | { kind: "created"; feed: FeedDto }
@@ -223,12 +237,79 @@ export async function setFeedEnabled(
   return getFeed(db, id);
 }
 
+/**
+ * The UPDATE for a partial feed edit, kept pure so tests can assert the
+ * dedupe clause and bound values without a D1 binding. A URL change adds a
+ * `NOT EXISTS` guard keyed by the new URL, so a concurrent insert of the
+ * same URL cannot create a duplicate row; a zero-change result then means
+ * the URL belongs to another feed.
+ */
+export function feedUpdateStatement(
+  feedId: number,
+  update: FeedUpdate,
+): StatementDescription {
+  const assignments: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (update.url !== undefined) {
+    assignments.push("url = ?");
+    params.push(update.url);
+  }
+  if (update.title !== undefined) {
+    assignments.push("title = ?");
+    params.push(update.title);
+  }
+  if (update.siteUrl !== undefined) {
+    assignments.push("site_url = ?");
+    params.push(update.siteUrl);
+  }
+  if (update.enabled !== undefined) {
+    assignments.push("enabled = ?");
+    params.push(update.enabled ? 1 : 0);
+  }
+  if (assignments.length === 0) {
+    throw new Error("feed update requires at least one field");
+  }
+
+  params.push(feedId);
+  let sql = `UPDATE feeds SET ${assignments.join(", ")} WHERE id = ?`;
+  if (update.url !== undefined) {
+    sql += ` AND NOT EXISTS (SELECT 1 FROM feeds WHERE url = ? AND id <> ?)`;
+    params.push(update.url, feedId);
+  }
+  return { sql, params };
+}
+
+/**
+ * Applies a partial edit. Returns `missing` when the id does not exist and
+ * `conflict` when a changed URL is already owned by another feed.
+ */
+export async function updateFeed(
+  db: D1Database,
+  id: number,
+  update: FeedUpdate,
+): Promise<UpdateFeedOutcome> {
+  const current = await getFeed(db, id);
+  if (!current) return { kind: "missing" };
+
+  const statement = feedUpdateStatement(id, update);
+  const { meta } = await db
+    .prepare(statement.sql)
+    .bind(...statement.params)
+    .run();
+  if ((meta.changes ?? 0) === 0) return { kind: "conflict" };
+
+  const feed = await getFeed(db, id);
+  return feed ? { kind: "updated", feed } : { kind: "missing" };
+}
+
 /** Adapts the D1 functions to the structural store used by orchestration. */
 export function d1FeedStore(db: D1Database): FeedLockStore {
   return {
     listFeeds: () => listFeeds(db),
     addFeeds: (feeds, cap) => addFeeds(db, feeds, cap),
     removeFeed: (id) => removeFeed(db, id),
+    setEnabled: (id, enabled) => setFeedEnabled(db, id, enabled),
     acquireRefreshLock: (source, ttlSeconds) =>
       acquireRefreshLock(db, source, ttlSeconds),
     releaseRefreshLock: (source, token) =>
@@ -317,4 +398,44 @@ export async function removeFeedGuarded(
       // The TTL releases it; nothing else to do.
     }
   }
+}
+
+/**
+ * Enables or pauses each feed independently. One held refresh lock does not
+ * affect the rest; the caller reports every per-feed outcome.
+ */
+export async function bulkSetEnabled(
+  store: FeedLockStore,
+  ids: readonly number[],
+  enabled: boolean,
+): Promise<BulkFeedResult[]> {
+  const results: BulkFeedResult[] = [];
+  for (const id of ids) {
+    const feed = await store.setEnabled(id, enabled);
+    results.push({
+      id,
+      outcome: feed ? (enabled ? "enabled" : "paused") : "missing",
+    });
+  }
+  return results;
+}
+
+/**
+ * Deletes each feed through the lock-guarded path, so a feed with an
+ * in-flight refresh is reported as `busy` and left intact while the rest
+ * are still processed.
+ */
+export async function bulkRemoveFeeds(
+  store: FeedLockStore,
+  ids: readonly number[],
+  lockTtlSeconds: number,
+): Promise<BulkFeedResult[]> {
+  const results: BulkFeedResult[] = [];
+  for (const id of ids) {
+    results.push({
+      id,
+      outcome: await removeFeedGuarded(store, id, lockTtlSeconds),
+    });
+  }
+  return results;
 }

@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   addFeedSchema,
+  bulkFeedSchema,
   feedUrlSchema,
   paginationSchema,
   problem,
+  testFeedSchema,
+  updateFeedSchema,
 } from "../shared/contracts";
 
 describe("problem", () => {
@@ -65,6 +68,71 @@ describe("addFeedSchema", () => {
         url: "https://example.com/f",
         title: "x".repeat(161),
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe("testFeedSchema", () => {
+  it("accepts an http(s) URL and trims it", () => {
+    expect(
+      testFeedSchema.parse({ url: "  https://example.com/feed  " }),
+    ).toEqual({ url: "https://example.com/feed" });
+  });
+
+  it("rejects non-http schemes and missing input", () => {
+    expect(
+      testFeedSchema.safeParse({ url: "ftp://example.com/f" }).success,
+    ).toBe(false);
+    expect(testFeedSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("updateFeedSchema", () => {
+  it("accepts any single field and trims the title", () => {
+    expect(updateFeedSchema.parse({ enabled: false })).toEqual({
+      enabled: false,
+    });
+    expect(updateFeedSchema.parse({ title: "  New  " })).toEqual({
+      title: "New",
+    });
+    expect(updateFeedSchema.parse({ url: "https://example.com/f" })).toEqual({
+      url: "https://example.com/f",
+    });
+  });
+
+  it("requires at least one field", () => {
+    expect(updateFeedSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("rejects an invalid URL and an over-long title", () => {
+    expect(
+      updateFeedSchema.safeParse({ url: "ftp://example.com/f" }).success,
+    ).toBe(false);
+    expect(updateFeedSchema.safeParse({ title: "x".repeat(161) }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("bulkFeedSchema", () => {
+  it("accepts each action with a non-empty id list", () => {
+    for (const action of ["enable", "pause", "delete"] as const) {
+      expect(bulkFeedSchema.parse({ action, ids: [1, 2, 3] })).toEqual({
+        action,
+        ids: [1, 2, 3],
+      });
+    }
+  });
+
+  it("rejects an unknown action, empty ids, and non-positive ids", () => {
+    expect(
+      bulkFeedSchema.safeParse({ action: "archive", ids: [1] }).success,
+    ).toBe(false);
+    expect(bulkFeedSchema.safeParse({ action: "pause", ids: [] }).success).toBe(
+      false,
+    );
+    expect(
+      bulkFeedSchema.safeParse({ action: "delete", ids: [0] }).success,
     ).toBe(false);
   });
 });

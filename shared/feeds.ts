@@ -28,6 +28,28 @@ export interface AddFeedResponse {
   refreshScheduled: boolean;
 }
 
+/** Result of a server-side, non-mutating feed URL probe. */
+export interface FeedPreviewResponse {
+  /** The normalized URL that was fetched. */
+  url: string;
+  title: string;
+  itemCount: number;
+  format: "rss" | "atom";
+}
+
+/** One per-feed result in a bulk mutation response. */
+export type BulkFeedOutcome =
+  "enabled" | "paused" | "removed" | "busy" | "missing";
+
+export interface BulkFeedResult {
+  id: number;
+  outcome: BulkFeedOutcome;
+}
+
+export interface BulkFeedResponse {
+  results: BulkFeedResult[];
+}
+
 export interface OpmlImportResponse {
   added: number;
   duplicates: number;

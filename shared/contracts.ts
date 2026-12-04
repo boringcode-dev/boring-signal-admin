@@ -73,6 +73,40 @@ export const toggleFeedSchema = z.object({
   enabled: z.boolean(),
 });
 
+/** Server-side preview of a feed URL before it is added. Never writes. */
+export const testFeedSchema = z.object({
+  url: feedUrlSchema,
+});
+
+/**
+ * Partial update of a feed. At least one field is required; the route
+ * normalizes and dedupes a changed URL before writing.
+ */
+export const updateFeedSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    title: z.string().trim().max(160).optional(),
+    url: feedUrlSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.enabled !== undefined ||
+      value.title !== undefined ||
+      value.url !== undefined,
+    { message: "provide at least one of enabled, title, or url" },
+  );
+
+export const bulkFeedActionSchema = z.enum(["enable", "pause", "delete"]);
+
+/**
+ * Bulk mutation over a set of feed ids. Duplicate ids are harmless; the
+ * route dedupes them and reports one outcome per feed.
+ */
+export const bulkFeedSchema = z.object({
+  action: bulkFeedActionSchema,
+  ids: z.array(z.number().int().positive()).min(1).max(100),
+});
+
 export const refreshRequestSchema = z.object({
   /** Omit to refresh every configured source. */
   source: z.string().trim().min(1).max(120).optional(),
@@ -86,6 +120,10 @@ export const paginationSchema = z.object({
 export type AddFeedInput = z.infer<typeof addFeedSchema>;
 export type OpmlImportInput = z.infer<typeof opmlImportSchema>;
 export type ToggleFeedInput = z.infer<typeof toggleFeedSchema>;
+export type TestFeedInput = z.infer<typeof testFeedSchema>;
+export type UpdateFeedInput = z.infer<typeof updateFeedSchema>;
+export type BulkFeedInput = z.infer<typeof bulkFeedSchema>;
+export type BulkFeedAction = z.infer<typeof bulkFeedActionSchema>;
 export type RefreshRequest = z.infer<typeof refreshRequestSchema>;
 export type PaginationInput = z.infer<typeof paginationSchema>;
 
