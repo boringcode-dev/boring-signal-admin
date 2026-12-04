@@ -12,3 +12,4 @@ build/
 .playwright-mcp/
 .superpowers/
 .DS_Store
+.lighthouseci/
