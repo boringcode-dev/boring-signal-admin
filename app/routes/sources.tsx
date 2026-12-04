@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import type {
   RefreshResult,
+  RefreshRunDto,
   SourceHealthDto,
   SourceState,
 } from "@shared/reads";
@@ -55,6 +56,14 @@ export default function Sources() {
     queryFn: () => apiFetch<SourceHealthDto[]>("/sources"),
   });
 
+  // The newest receipt drives the "did not advance" highlight. The server
+  // applies the grace window, so a just-queued run produces no flags.
+  const latestRun = useQuery({
+    queryKey: ["refresh-runs", 1],
+    queryFn: () => apiFetch<RefreshRunDto[]>("/refresh-runs?limit=1"),
+  });
+  const didNotAdvance = new Set(latestRun.data?.[0]?.didNotAdvance ?? []);
+
   const refresh = useMutation({
     mutationFn: (input: { source: string }) =>
       apiFetch<RefreshResult>("/refresh", {
@@ -69,6 +78,7 @@ export default function Sources() {
       );
       void queryClient.invalidateQueries({ queryKey: ["sources"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["refresh-runs"] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -123,8 +133,12 @@ export default function Sources() {
                   const pending =
                     refresh.isPending &&
                     refresh.variables?.source === source.source;
+                  const flagged = didNotAdvance.has(source.source);
                   return (
-                    <TableRow key={source.source}>
+                    <TableRow
+                      key={source.source}
+                      className={flagged ? "bg-destructive/5" : undefined}
+                    >
                       <TableCell>
                         <div className="font-medium">{source.label}</div>
                         <div className="font-mono text-xs text-muted-foreground">
@@ -135,9 +149,14 @@ export default function Sources() {
                         {source.kind === "builtin" ? "Built-in" : "Feed"}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={STATE_VARIANT[source.state]}>
-                          {STATE_LABEL[source.state]}
-                        </Badge>
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge variant={STATE_VARIANT[source.state]}>
+                            {STATE_LABEL[source.state]}
+                          </Badge>
+                          {flagged ? (
+                            <Badge variant="warning">did not advance</Badge>
+                          ) : null}
+                        </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {formatDateTime(source.lastSuccessAt)}
