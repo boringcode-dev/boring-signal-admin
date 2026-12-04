@@ -79,3 +79,17 @@ export const auditLog = sqliteTable("audit_log", {
   userAgent: text("user_agent"),
   createdAt: text("created_at").notNull(),
 });
+
+/**
+ * Append-only receipt for one manual refresh action. `sources` and
+ * `failedSources` are JSON arrays of boring-signal source keys; `triggeredBy`
+ * is the admin's email. Rows are never updated or deleted.
+ */
+export const refreshRuns = sqliteTable("refresh_runs", {
+  id: text("id").primaryKey(),
+  triggeredBy: text("triggered_by").notNull(),
+  createdAt: text("created_at").notNull(),
+  sources: text("sources").notNull(),
+  publishedCount: integer("published_count").notNull(),
+  failedSources: text("failed_sources").notNull(),
+});
