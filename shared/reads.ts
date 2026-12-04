@@ -88,7 +88,13 @@ export interface DigestDto {
 }
 
 export interface SavedUsageRow {
-  /** First eight characters of the key hash, never the full hash. */
+  /**
+   * Full SHA-256 hex key hash. The usage endpoint is admin-only, and the
+   * purge endpoint needs an unambiguous address, so the full hash is sent;
+   * the UI still renders `maskedKey`.
+   */
+  keyHash: string;
+  /** First eight characters of the key hash, for display. */
   maskedKey: string;
   articleCount: number;
   totalBytes: number;

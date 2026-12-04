@@ -412,6 +412,7 @@ export async function listSavedUsage(
     .all<SavedRow>();
 
   return results.map((row) => ({
+    keyHash: row.key_hash,
     maskedKey: maskKey(row.key_hash),
     articleCount: row.article_count,
     totalBytes: row.total_bytes,
