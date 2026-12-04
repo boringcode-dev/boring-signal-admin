@@ -96,6 +96,26 @@ export interface SavedUsageRow {
 }
 
 export interface RefreshResult {
+  /** Sources whose queue send was accepted. */
   published: number;
   sources: string[];
+  /** Sources whose queue send failed; recorded on the run receipt. */
+  failedSources: string[];
+}
+
+/**
+ * One appended refresh receipt. `didNotAdvance` is computed when the list is
+ * read: sources in the run whose `sync_state.last_attempt_at` has not moved
+ * past the run's `created_at`. It stays empty until the run is older than the
+ * grace window, so a just-queued run is never flagged.
+ */
+export interface RefreshRunDto {
+  id: string;
+  /** Admin email that triggered the run. */
+  triggeredBy: string;
+  createdAt: string;
+  sources: string[];
+  publishedCount: number;
+  failedSources: string[];
+  didNotAdvance: string[];
 }

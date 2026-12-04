@@ -7,6 +7,7 @@ import { requireAdmin } from "./middleware";
 import { authRoutes } from "./routes/auth";
 import { feedsRoutes } from "./routes/feeds";
 import { readsRoutes } from "./routes/reads";
+import { refreshRunsRoutes } from "./routes/refresh-runs";
 
 export const app = new Hono<AppEnv>().basePath("/api");
 
@@ -42,6 +43,7 @@ app.get("/health", async (c) => {
 app.get("/session", (c) => c.json({ user: c.get("session") }));
 
 app.route("/", readsRoutes);
+app.route("/", refreshRunsRoutes);
 app.route("/", feedsRoutes);
 
 app.notFound((c) => c.json(problem(404, "Not Found"), 404));
