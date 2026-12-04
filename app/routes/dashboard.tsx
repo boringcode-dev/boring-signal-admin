@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, RefreshCw, XCircle } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { toast } from "sonner";
 
 import type {
@@ -29,6 +30,10 @@ interface Health {
     dbSignal: "ok" | "error";
   };
 }
+
+// Recharts is heavy; keep it out of the initial bundle by loading the chart
+// section only when the dashboard renders.
+const TrendCharts = lazy(() => import("@/components/trend-charts"));
 
 export function meta() {
   return [{ title: "Dashboard · Boring Signal Admin" }];
@@ -152,6 +157,22 @@ export default function Dashboard() {
           </Card>
         </>
       )}
+
+      <Suspense
+        fallback={
+          <Card>
+            <CardHeader>
+              <CardTitle>Trends</CardTitle>
+              <CardDescription>Loading charts…</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-56 w-full" />
+            </CardContent>
+          </Card>
+        }
+      >
+        <TrendCharts />
+      </Suspense>
 
       <Card>
         <CardHeader>

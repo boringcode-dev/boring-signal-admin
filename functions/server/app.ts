@@ -11,6 +11,7 @@ import { feedsRoutes } from "./routes/feeds";
 import { readsRoutes } from "./routes/reads";
 import { refreshRunsRoutes } from "./routes/refresh-runs";
 import { savedRetentionRoutes } from "./routes/saved-retention";
+import { trendsRoutes } from "./routes/trends";
 
 export const app = new Hono<AppEnv>().basePath("/api");
 
@@ -51,6 +52,7 @@ app.route("/", feedsRoutes);
 app.route("/", auditRoutes);
 app.route("/", savedRetentionRoutes);
 app.route("/", adminsRoutes);
+app.route("/", trendsRoutes);
 
 app.notFound((c) => c.json(problem(404, "Not Found"), 404));
 
