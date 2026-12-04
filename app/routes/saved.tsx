@@ -1,7 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Loader2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 
 import type { SavedUsageRow } from "@shared/reads";
+import {
+  MAX_RETENTION_DAYS,
+  MIN_RETENTION_DAYS,
+  type SavedPurgeResult,
+  type SavedRetentionRunResult,
+  type SavedRetentionSetting,
+} from "@shared/saved";
 
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -9,6 +20,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -18,7 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 export function meta() {
@@ -26,25 +39,180 @@ export function meta() {
 }
 
 export default function Saved() {
+  const queryClient = useQueryClient();
   const usage = useQuery({
     queryKey: ["saved"],
     queryFn: () => apiFetch<SavedUsageRow[]>("/saved?limit=50"),
   });
+  const retention = useQuery({
+    queryKey: ["saved-retention"],
+    queryFn: () => apiFetch<SavedRetentionSetting>("/saved/retention"),
+  });
+
+  const [daysInput, setDaysInput] = useState<string | null>(null);
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+
+  const savedDays = retention.data?.days ?? null;
+  const daysValue = daysInput ?? (savedDays === null ? "" : String(savedDays));
+
+  const saveRetention = useMutation({
+    mutationFn: (days: number) =>
+      apiFetch<SavedRetentionSetting>("/saved/retention", {
+        method: "PUT",
+        body: JSON.stringify({ days }),
+      }),
+    onSuccess: async (setting) => {
+      setDaysInput(null);
+      toast.success(
+        setting.days === null
+          ? "Retention cleared"
+          : `Retention set to ${setting.days} day${setting.days === 1 ? "" : "s"}`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["saved-retention"] });
+    },
+    onError: (error) =>
+      toast.error(errorMessage(error, "Could not save the retention setting.")),
+  });
+
+  const runRetention = useMutation({
+    mutationFn: () =>
+      apiFetch<SavedRetentionRunResult>("/saved/retention/run", {
+        method: "POST",
+      }),
+    onSuccess: async (result) => {
+      toast.success(
+        result.deleted === 0
+          ? "No archived articles were older than the window."
+          : `Deleted ${result.deleted} archived article${result.deleted === 1 ? "" : "s"}.`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["saved"] });
+    },
+    onError: (error) =>
+      toast.error(errorMessage(error, "Could not run retention.")),
+  });
+
+  const purge = useMutation({
+    mutationFn: (keyHash: string) =>
+      apiFetch<SavedPurgeResult>("/saved/purge", {
+        method: "POST",
+        body: JSON.stringify({ keyHash }),
+      }),
+    onSuccess: async (result) => {
+      setConfirmingKey(null);
+      toast.success(
+        `Purged ${result.deleted} archived article${result.deleted === 1 ? "" : "s"}.`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["saved"] });
+    },
+    onError: (error) => {
+      setConfirmingKey(null);
+      toast.error(errorMessage(error, "Could not purge the archive."));
+    },
+  });
+
+  function onSubmitRetention(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const days = Number(daysValue);
+    if (
+      !Number.isInteger(days) ||
+      days < MIN_RETENTION_DAYS ||
+      days > MAX_RETENTION_DAYS
+    ) {
+      toast.error(
+        `Enter a whole number of days between ${MIN_RETENTION_DAYS} and ${MAX_RETENTION_DAYS}.`,
+      );
+      return;
+    }
+    saveRetention.mutate(days);
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Saved</h1>
-        <p className="text-sm text-muted-foreground">
-          Read-later archive usage per client key, largest first.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Saved</h1>
+          <p className="text-sm text-muted-foreground">
+            Read-later archive usage per client key, largest first.
+          </p>
+        </div>
+        <a
+          href="/api/saved/export?format=csv"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          <Download className="size-4" aria-hidden />
+          Export CSV
+        </a>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Retention</CardTitle>
+          <CardDescription>
+            Delete archived articles older than the configured window. Run it
+            manually; nothing is deleted until you do.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            onSubmit={onSubmitRetention}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+          >
+            <div className="space-y-2 sm:w-48">
+              <Label htmlFor="retention-days">Keep for (days)</Label>
+              <Input
+                id="retention-days"
+                type="number"
+                min={MIN_RETENTION_DAYS}
+                max={MAX_RETENTION_DAYS}
+                value={daysValue}
+                onChange={(event) => setDaysInput(event.target.value)}
+                placeholder="e.g. 90"
+                disabled={retention.isPending || saveRetention.isPending}
+              />
+            </div>
+            <Button
+              type="submit"
+              disabled={
+                retention.isPending ||
+                saveRetention.isPending ||
+                daysValue.trim() === ""
+              }
+            >
+              {saveRetention.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : null}
+              Save
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => runRetention.mutate()}
+              disabled={savedDays === null || runRetention.isPending}
+            >
+              {runRetention.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : null}
+              Run retention
+            </Button>
+          </form>
+          {retention.isError ? (
+            <p className="mt-3 text-sm text-destructive" role="alert">
+              Could not load retention: {retention.error.message}
+            </p>
+          ) : savedDays === null ? (
+            <p className="mt-3 text-sm text-muted-foreground" role="status">
+              No retention window is set. Save a value before running.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
           <CardTitle>Archive usage</CardTitle>
           <CardDescription>
-            Keys are masked. Sizes are the stored article blocks on disk.
+            Keys are masked; purging uses the full key hash behind the scenes.
+            Sizes are the stored article blocks on disk.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -70,11 +238,12 @@ export default function Saved() {
                   <TableHead>Articles</TableHead>
                   <TableHead>Total bytes</TableHead>
                   <TableHead>Newest archive</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {usage.data.map((row) => (
-                  <TableRow key={row.maskedKey}>
+                  <TableRow key={row.keyHash}>
                     <TableCell className="font-mono text-xs">
                       {row.maskedKey}
                     </TableCell>
@@ -87,6 +256,45 @@ export default function Saved() {
                     <TableCell className="text-muted-foreground">
                       {formatDateTime(row.newestArchivedAt)}
                     </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        {confirmingKey === row.keyHash ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => purge.mutate(row.keyHash)}
+                              disabled={purge.isPending}
+                            >
+                              {purge.isPending ? (
+                                <Loader2
+                                  className="size-4 animate-spin"
+                                  aria-hidden
+                                />
+                              ) : null}
+                              Confirm
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setConfirmingKey(null)}
+                              disabled={purge.isPending}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setConfirmingKey(row.keyHash)}
+                            disabled={purge.isPending}
+                          >
+                            Purge
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -96,4 +304,8 @@ export default function Saved() {
       </Card>
     </div>
   );
+}
+
+function errorMessage(error: Error, fallback: string): string {
+  return error instanceof ApiError && error.detail ? error.detail : fallback;
 }

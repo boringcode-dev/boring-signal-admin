@@ -1,8 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, RefreshCw, XCircle } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { toast } from "sonner";
 
-import type { DashboardSummary, RefreshResult } from "@shared/reads";
+import type {
+  DashboardSummary,
+  RefreshResult,
+  RefreshRunDto,
+} from "@shared/reads";
 
 import {
   Card,
@@ -26,6 +31,10 @@ interface Health {
   };
 }
 
+// Recharts is heavy; keep it out of the initial bundle by loading the chart
+// section only when the dashboard renders.
+const TrendCharts = lazy(() => import("@/components/trend-charts"));
+
 export function meta() {
   return [{ title: "Dashboard · Boring Signal Admin" }];
 }
@@ -43,6 +52,11 @@ export default function Dashboard() {
     queryFn: () => apiFetch<DashboardSummary>("/dashboard"),
   });
 
+  const runs = useQuery({
+    queryKey: ["refresh-runs", 5],
+    queryFn: () => apiFetch<RefreshRunDto[]>("/refresh-runs?limit=5"),
+  });
+
   const refreshAll = useMutation({
     mutationFn: () =>
       apiFetch<RefreshResult>("/refresh", {
@@ -56,6 +70,7 @@ export default function Dashboard() {
         }`,
       );
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["refresh-runs"] });
       void queryClient.invalidateQueries({ queryKey: ["sources"] });
       void queryClient.invalidateQueries({ queryKey: ["items"] });
       void queryClient.invalidateQueries({ queryKey: ["digests"] });
@@ -142,6 +157,89 @@ export default function Dashboard() {
           </Card>
         </>
       )}
+
+      <Suspense
+        fallback={
+          <Card>
+            <CardHeader>
+              <CardTitle>Trends</CardTitle>
+              <CardDescription>Loading charts…</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-56 w-full" />
+            </CardContent>
+          </Card>
+        }
+      >
+        <TrendCharts />
+      </Suspense>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent refreshes</CardTitle>
+          <CardDescription>
+            The last five refresh receipts, newest first. A source is flagged
+            when its state did not advance within five minutes of the run.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {runs.isPending ? (
+            <div className="space-y-2">
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-full" />
+            </div>
+          ) : runs.isError ? (
+            <p className="text-sm text-destructive" role="alert">
+              Could not load refresh receipts: {runs.error.message}
+            </p>
+          ) : runs.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No refresh has been triggered yet.
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {runs.data.map((run) => (
+                <li
+                  key={run.id}
+                  className="space-y-1 py-3 first:pt-0 last:pb-0"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="text-muted-foreground">
+                      {formatDateTime(run.createdAt)} · {run.triggeredBy}
+                    </span>
+                    <Badge
+                      variant={
+                        run.failedSources.length > 0 ? "destructive" : "success"
+                      }
+                    >
+                      {run.publishedCount}/{run.sources.length} queued
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {run.sources.length > 0
+                      ? run.sources.join(", ")
+                      : "no sources"}
+                  </p>
+                  {run.failedSources.length > 0 ? (
+                    <p className="text-xs text-destructive">
+                      Failed: {run.failedSources.join(", ")}
+                    </p>
+                  ) : null}
+                  {run.didNotAdvance.length > 0 ? (
+                    <p className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant="warning">did not advance</Badge>
+                      <span className="text-muted-foreground">
+                        {run.didNotAdvance.join(", ")}
+                      </span>
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

@@ -14,6 +14,8 @@ export default [
     route("items", "./routes/items.tsx"),
     route("digests", "./routes/digests.tsx"),
     route("saved", "./routes/saved.tsx"),
+    route("activity", "./routes/activity.tsx"),
+    route("settings/admins", "./routes/admins.tsx"),
     route("system", "./routes/system.tsx"),
   ]),
 ] satisfies RouteConfig;

@@ -6,25 +6,34 @@ import { Hono } from "hono";
 
 import {
   addFeedSchema,
+  bulkFeedSchema,
   MAX_FEEDS_PER_INSTANCE,
   opmlImportSchema,
-  toggleFeedSchema,
+  testFeedSchema,
+  updateFeedSchema,
 } from "@shared/contracts";
 import type {
   AddFeedResponse,
+  BulkFeedResponse,
   FeedListResponse,
   OpmlImportResponse,
 } from "@shared/feeds";
 
+import { auditActor, recordAudit } from "../audit";
 import {
   addFeedEntry,
+  bulkRemoveFeeds,
+  bulkSetEnabled,
   d1FeedStore,
+  getFeed,
   importOpmlEntries,
   listFeeds,
   removeFeedGuarded,
-  setFeedEnabled,
+  updateFeed,
+  type FeedUpdate,
 } from "../d1-feeds";
 import type { AppEnv } from "../env";
+import { previewFeed } from "../feed-preview";
 import { parseBody, problemResponse } from "../http";
 import { parseOpmlFeeds, type OpmlFeed } from "../opml";
 import { publishRefreshes } from "../queue";
@@ -85,6 +94,12 @@ feedsRoutes.post("/feeds", async (c) => {
   const { published } = await publishRefreshes(c.env.REFRESH_QUEUE, [
     `feed:${outcome.feed.id}`,
   ]);
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.add",
+    target: `feed:${outcome.feed.id}`,
+    after: outcome.feed,
+  });
   const body: AddFeedResponse = {
     feed: outcome.feed,
     refreshScheduled: published > 0,
@@ -103,6 +118,7 @@ feedsRoutes.delete("/feeds/:id", async (c) => {
     );
   }
 
+  const before = await getFeed(c.env.DB_SIGNAL, id);
   const outcome = await removeFeedGuarded(
     d1FeedStore(c.env.DB_SIGNAL),
     id,
@@ -119,6 +135,12 @@ feedsRoutes.delete("/feeds/:id", async (c) => {
   if (outcome === "missing") {
     return problemResponse(c, 404, "Not Found", "feed not found");
   }
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.remove",
+    target: `feed:${id}`,
+    before,
+  });
   return c.body(null, 204);
 });
 
@@ -133,12 +155,100 @@ feedsRoutes.patch("/feeds/:id", async (c) => {
     );
   }
 
-  const { enabled } = await parseBody(c, toggleFeedSchema);
-  const feed = await setFeedEnabled(c.env.DB_SIGNAL, id, enabled);
-  if (!feed) {
+  const input = await parseBody(c, updateFeedSchema);
+  const current = await getFeed(c.env.DB_SIGNAL, id);
+  if (!current) {
     return problemResponse(c, 404, "Not Found", "feed not found");
   }
-  return c.json(feed);
+
+  const update: FeedUpdate = {};
+  if (input.enabled !== undefined) update.enabled = input.enabled;
+  if (input.url !== undefined) {
+    const url = normalizeFeedUrl(input.url);
+    if (!url) {
+      return problemResponse(c, 400, "Bad Request", "invalid feed URL");
+    }
+    update.url = url;
+    update.siteUrl = feedSiteUrlFromUrl(url);
+  }
+  if (input.title !== undefined) {
+    update.title =
+      normalizeFeedTitle(input.title) ||
+      feedTitleFromUrl(update.url ?? current.url);
+  }
+
+  const outcome = await updateFeed(c.env.DB_SIGNAL, id, update);
+  if (outcome.kind === "missing") {
+    return problemResponse(c, 404, "Not Found", "feed not found");
+  }
+  if (outcome.kind === "conflict") {
+    return problemResponse(
+      c,
+      409,
+      "Feed already exists",
+      "Another feed already uses that URL.",
+    );
+  }
+
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action:
+      input.title !== undefined || input.url !== undefined
+        ? "feed.update"
+        : "feed.toggle",
+    target: `feed:${id}`,
+    before: {
+      enabled: current.enabled,
+      title: current.title,
+      url: current.url,
+    },
+    after: outcome.feed,
+  });
+  return c.json(outcome.feed);
+});
+
+feedsRoutes.post("/feeds/test", async (c) => {
+  const { url } = await parseBody(c, testFeedSchema);
+
+  const outcome = await previewFeed(url);
+  switch (outcome.kind) {
+    case "ok":
+      return c.json(outcome.preview);
+    case "invalid-url":
+      return problemResponse(c, 400, "Bad Request", "invalid feed URL");
+    case "too-large":
+      return problemResponse(
+        c,
+        422,
+        "Not a feed",
+        "feed document is too large",
+      );
+    case "timeout":
+      return problemResponse(
+        c,
+        504,
+        "Gateway Timeout",
+        "the feed did not respond in time",
+      );
+    case "unreachable":
+      return problemResponse(c, 502, "Bad Gateway", outcome.detail);
+    case "not-feed":
+      return problemResponse(c, 422, "Not a feed", outcome.detail);
+  }
+});
+
+feedsRoutes.post("/feeds/bulk", async (c) => {
+  const { action, ids } = await parseBody(c, bulkFeedSchema);
+  const uniqueIds = [...new Set(ids)];
+  const store = d1FeedStore(c.env.DB_SIGNAL);
+
+  const results =
+    action === "delete"
+      ? await bulkRemoveFeeds(store, uniqueIds, REFRESH_LOCK_TTL_SECONDS)
+      : await bulkSetEnabled(store, uniqueIds, action === "enable");
+
+  const body: BulkFeedResponse = { results };
+  return c.json(body);
 });
 
 feedsRoutes.post("/feeds/opml", async (c) => {
@@ -167,6 +277,17 @@ feedsRoutes.post("/feeds/opml", async (c) => {
     c.env.REFRESH_QUEUE,
     summary.created.map((feed) => `feed:${feed.id}`),
   );
+
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "feed.opml_import",
+    target: "opml",
+    after: {
+      added: summary.added,
+      duplicates: summary.duplicates,
+      skipped: summary.skipped,
+    },
+  });
 
   const body: OpmlImportResponse = {
     added: summary.added,

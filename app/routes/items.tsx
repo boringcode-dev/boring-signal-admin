@@ -1,12 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 
-import type { ItemPage } from "@shared/reads";
+import type {
+  ItemDto,
+  ItemPage,
+  ItemSort,
+  SourceHealthDto,
+} from "@shared/reads";
 
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -21,77 +30,132 @@ import { formatDateTime, safeExternalUrl } from "@/lib/format";
 
 const PAGE_SIZE = 25;
 
+const SELECT_CLASS =
+  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50";
+
+interface FilterDraft {
+  q: string;
+  source: string;
+  from: string;
+  to: string;
+  sort: ItemSort;
+}
+
 export function meta() {
   return [{ title: "Items · Boring Signal Admin" }];
 }
 
+/** Unknown or missing sort values fall back to the default browse order. */
+function readSort(value: string | null): ItemSort {
+  return value === "score" ? "score" : "recency";
+}
+
+/** Offsets are only ever rendered as non-negative page steps. */
+function readOffset(value: string | null): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+}
+
 export default function Items() {
-  const [searchDraft, setSearchDraft] = useState("");
-  const [sourceDraft, setSourceDraft] = useState("");
-  const [filters, setFilters] = useState({ q: "", source: "" });
-  const [offset, setOffset] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const q = searchParams.get("q")?.trim() ?? "";
+  const source = searchParams.get("source")?.trim() ?? "";
+  const from = searchParams.get("from") ?? "";
+  const to = searchParams.get("to") ?? "";
+  const sort = readSort(searchParams.get("sort"));
+  const offset = readOffset(searchParams.get("offset"));
+
+  const sources = useQuery({
+    queryKey: ["sources"],
+    queryFn: () => apiFetch<SourceHealthDto[]>("/sources"),
+  });
 
   const items = useQuery({
-    queryKey: ["items", filters.q, filters.source, offset],
+    queryKey: ["items", q, source, from, to, sort, offset],
     queryFn: () => {
       const params = new URLSearchParams({
         limit: String(PAGE_SIZE),
         offset: String(offset),
+        sort,
       });
-      if (filters.q) params.set("q", filters.q);
-      if (filters.source) params.set("source", filters.source);
+      if (q) params.set("q", q);
+      if (source) params.set("source", source);
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
       return apiFetch<ItemPage>(`/items?${params.toString()}`);
     },
   });
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFilters({ q: searchDraft.trim(), source: sourceDraft.trim() });
-    setOffset(0);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const data = items.data;
+  const selected = data?.items.find((item) => item.id === selectedId) ?? null;
+  const busy = items.isFetching;
+
+  function applyFilters(next: FilterDraft) {
+    const params = new URLSearchParams();
+    if (next.q) params.set("q", next.q);
+    if (next.source) params.set("source", next.source);
+    if (next.from) params.set("from", next.from);
+    if (next.to) params.set("to", next.to);
+    if (next.sort !== "recency") params.set("sort", next.sort);
+    setSearchParams(params);
   }
 
-  const data = items.data;
-  const busy = items.isFetching;
+  function setPage(nextOffset: number) {
+    const params = new URLSearchParams(searchParams);
+    if (nextOffset > 0) params.set("offset", String(nextOffset));
+    else params.delete("offset");
+    setSearchParams(params);
+  }
+
+  function exportHref(format: "csv" | "json"): string {
+    const params = new URLSearchParams({ format });
+    if (source) params.set("source", source);
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    return `/api/items/export?${params.toString()}`;
+  }
+
+  const filterKey = [q, source, from, to, sort].join("|");
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Items</h1>
-        <p className="text-sm text-muted-foreground">
-          Browse and search the stored feed items.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Items</h1>
+          <p className="text-sm text-muted-foreground">
+            Browse and search the stored feed items. Click a row for details.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={exportHref("csv")}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export CSV
+          </a>
+          <a
+            href={exportHref("json")}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export JSON
+          </a>
+        </div>
       </div>
 
       <Card>
         <CardContent className="pt-6">
-          <form
-            onSubmit={applyFilters}
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          >
-            <div className="flex-1 space-y-1.5">
-              <Label htmlFor="item-search">Search</Label>
-              <Input
-                id="item-search"
-                value={searchDraft}
-                onChange={(event) => setSearchDraft(event.target.value)}
-                placeholder="Search titles, summaries, authors, URLs"
-                maxLength={200}
-              />
-            </div>
-            <div className="space-y-1.5 sm:w-56">
-              <Label htmlFor="item-source">Source</Label>
-              <Input
-                id="item-source"
-                value={sourceDraft}
-                onChange={(event) => setSourceDraft(event.target.value)}
-                placeholder="hackernews or feed:3"
-                maxLength={120}
-              />
-            </div>
-            <Button type="submit" disabled={busy}>
-              Apply
-            </Button>
-          </form>
+          <ItemsFilterForm
+            key={filterKey}
+            initial={{ q, source, from, to, sort }}
+            sources={sources.data ?? []}
+            sourcesError={sources.isError}
+            busy={busy}
+            onApply={applyFilters}
+          />
         </CardContent>
       </Card>
 
@@ -114,42 +178,23 @@ export default function Items() {
                 <TableRow>
                   <TableHead>Title</TableHead>
                   <TableHead>Source</TableHead>
+                  <TableHead className="text-right">Score</TableHead>
                   <TableHead>Published</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.items.map((item) => {
-                  const href = safeExternalUrl(item.url);
-                  return (
-                    <TableRow key={item.id}>
-                      <TableCell className="max-w-xl">
-                        {href ? (
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="font-medium hover:underline"
-                          >
-                            {item.title}
-                          </a>
-                        ) : (
-                          <span className="font-medium">{item.title}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {item.source}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {formatDateTime(item.publishedAt ?? item.firstSeenAt)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {data.items.map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    onOpen={() => setSelectedId(item.id)}
+                  />
+                ))}
               </TableBody>
             </Table>
           ) : (
             <p className="text-sm text-muted-foreground">
-              {filters.q || filters.source
+              {hasFilters({ q, source, from, to })
                 ? "No items match these filters."
                 : "No items have been stored yet."}
             </p>
@@ -167,7 +212,7 @@ export default function Items() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            onClick={() => setPage(Math.max(0, offset - PAGE_SIZE))}
             disabled={offset === 0 || busy}
           >
             Previous
@@ -175,12 +220,265 @@ export default function Items() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setOffset(offset + PAGE_SIZE)}
+            onClick={() => setPage(offset + PAGE_SIZE)}
             disabled={!data?.hasMore || busy}
           >
             Next
           </Button>
         </div>
+      </div>
+
+      <Sheet
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedId(null);
+        }}
+        title={selected?.title ?? ""}
+        description={selected ? selected.source : undefined}
+      >
+        {selected ? <ItemDetails item={selected} /> : null}
+      </Sheet>
+    </div>
+  );
+}
+
+function hasFilters(filters: {
+  q: string;
+  source: string;
+  from: string;
+  to: string;
+}): boolean {
+  return Boolean(filters.q || filters.source || filters.from || filters.to);
+}
+
+function ItemsFilterForm({
+  initial,
+  sources,
+  sourcesError,
+  busy,
+  onApply,
+}: {
+  initial: FilterDraft;
+  sources: SourceHealthDto[];
+  sourcesError: boolean;
+  busy: boolean;
+  onApply: (draft: FilterDraft) => void;
+}) {
+  const [q, setQ] = useState(initial.q);
+  const [source, setSource] = useState(initial.source);
+  const [from, setFrom] = useState(initial.from);
+  const [to, setTo] = useState(initial.to);
+  const [sort, setSort] = useState<ItemSort>(initial.sort);
+
+  const selectedMissing =
+    source !== "" && !sources.some((entry) => entry.source === source);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onApply({ q: q.trim(), source, from, to, sort });
+  }
+
+  function onReset() {
+    setQ("");
+    setSource("");
+    setFrom("");
+    setTo("");
+    setSort("recency");
+    onApply({ q: "", source: "", from: "", to: "", sort: "recency" });
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6 xl:items-end">
+        <div className="space-y-1.5 xl:col-span-2">
+          <Label htmlFor="item-search">Search</Label>
+          <Input
+            id="item-search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Search titles, summaries, authors, URLs"
+            maxLength={200}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="item-source">Source</Label>
+          <select
+            id="item-source"
+            value={source}
+            onChange={(event) => setSource(event.target.value)}
+            className={SELECT_CLASS}
+          >
+            <option value="">All sources</option>
+            {selectedMissing ? <option value={source}>{source}</option> : null}
+            {sources.map((entry) => (
+              <option key={entry.source} value={entry.source}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="item-from">From</Label>
+          <Input
+            id="item-from"
+            type="date"
+            value={from}
+            max={to || undefined}
+            onChange={(event) => setFrom(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="item-to">To</Label>
+          <Input
+            id="item-to"
+            type="date"
+            value={to}
+            min={from || undefined}
+            onChange={(event) => setTo(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="item-sort">Sort</Label>
+          <select
+            id="item-sort"
+            value={sort}
+            onChange={(event) => setSort(readSort(event.target.value))}
+            className={SELECT_CLASS}
+          >
+            <option value="recency">Newest first</option>
+            <option value="score">Highest score</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={busy}>
+          Apply
+        </Button>
+        <Button type="button" variant="ghost" onClick={onReset} disabled={busy}>
+          Reset
+        </Button>
+        {sourcesError ? (
+          <p className="text-xs text-destructive" role="status">
+            Could not load the source list; the selected source still filters.
+          </p>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function ItemRow({ item, onOpen }: { item: ItemDto; onOpen: () => void }) {
+  const href = safeExternalUrl(item.url);
+  return (
+    <TableRow
+      tabIndex={0}
+      role="button"
+      aria-label={`View details for ${item.title}`}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+      className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
+      <TableCell className="max-w-xl">
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="font-medium hover:underline"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            {item.title}
+          </a>
+        ) : (
+          <span className="font-medium">{item.title}</span>
+        )}
+      </TableCell>
+      <TableCell className="font-mono text-xs text-muted-foreground">
+        {item.source}
+      </TableCell>
+      <TableCell className="text-right tabular-nums">
+        {item.score ?? "—"}
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        {formatDateTime(item.publishedAt ?? item.firstSeenAt)}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function ItemDetails({ item }: { item: ItemDto }) {
+  const original = safeExternalUrl(item.url);
+  const comments = safeExternalUrl(item.commentsUrl);
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium">Summary</h3>
+        {item.summary ? (
+          <p className="whitespace-pre-line text-sm leading-relaxed">
+            {item.summary}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No summary is stored for this item.
+          </p>
+        )}
+      </div>
+
+      <dl className="grid grid-cols-3 gap-x-4 gap-y-3 text-sm">
+        <dt className="text-muted-foreground">Author</dt>
+        <dd className="col-span-2 break-words">{item.author ?? "—"}</dd>
+
+        <dt className="text-muted-foreground">Source</dt>
+        <dd className="col-span-2">
+          <Badge variant="secondary">{item.source}</Badge>
+        </dd>
+
+        <dt className="text-muted-foreground">Score</dt>
+        <dd className="col-span-2 tabular-nums">{item.score ?? "—"}</dd>
+
+        <dt className="text-muted-foreground">Source rank</dt>
+        <dd className="col-span-2 tabular-nums">{item.sourceRank ?? "—"}</dd>
+
+        <dt className="text-muted-foreground">First seen</dt>
+        <dd className="col-span-2">{formatDateTime(item.firstSeenAt)}</dd>
+
+        <dt className="text-muted-foreground">Published</dt>
+        <dd className="col-span-2">{formatDateTime(item.publishedAt)}</dd>
+      </dl>
+
+      <div className="flex flex-wrap gap-2">
+        {original ? (
+          <a
+            href={original}
+            target="_blank"
+            rel="noreferrer noopener"
+            className={buttonVariants({ size: "sm" })}
+          >
+            Open original
+          </a>
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            Original link is not a safe external URL.
+          </span>
+        )}
+        {comments ? (
+          <a
+            href={comments}
+            target="_blank"
+            rel="noreferrer noopener"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            View comments
+          </a>
+        ) : null}
       </div>
     </div>
   );

@@ -20,7 +20,7 @@
     "build": "react-router build && node scripts/postbuild.mjs",
     "preview": "wrangler pages dev build/client",
     "deploy": "wrangler pages deploy build/client",
-    "typecheck": "react-router typegen && tsc --noEmit",
+    "typecheck": "react-router typegen && tsc --noEmit && tsc -p tsconfig.workers.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
