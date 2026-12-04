@@ -1,0 +1,453 @@
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, XCircle } from "lucide-react";
+
+import {
+  FREE_TIER_LIMITS,
+  type AnalyticsDto,
+  type BindingHealthStatus,
+  type BuildInfoDto,
+  type SystemConfigDto,
+  type SystemOverviewDto,
+  type TableUsageDto,
+} from "@shared/system";
+
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { apiFetch } from "@/lib/api";
+import { formatBytes, formatDateTime, safeExternalUrl } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+const HOUR_MS = 60 * 60 * 1000;
+
+function formatDuration(ms: number): string {
+  const hours = ms / HOUR_MS;
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`;
+}
+
+function formatNumber(value: number): string {
+  return value.toLocaleString();
+}
+
+export function meta() {
+  return [{ title: "System · Boring Signal Admin" }];
+}
+
+export default function System() {
+  const system = useQuery({
+    queryKey: ["system"],
+    queryFn: () => apiFetch<SystemOverviewDto>("/system"),
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">System</h1>
+        <p className="text-sm text-muted-foreground">
+          Read-only deployment, storage, and free-tier budget status.
+        </p>
+      </div>
+
+      {system.isPending ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Skeleton className="h-48 w-full" />
+            <Skeleton className="h-48 w-full" />
+          </div>
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : system.isError ? (
+        <p className="text-sm text-destructive" role="alert">
+          Could not load system status: {system.error.message}
+        </p>
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ConfigCard config={system.data.config} />
+            <BuildCard build={system.data.build} />
+          </div>
+
+          <TablesCard tables={system.data.tables} />
+
+          <BudgetCard
+            analytics={system.data.analytics}
+            tables={system.data.tables}
+          />
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SloCard config={system.data.config} />
+            <BindingsCard bindings={system.data.bindings} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div>
+      <dt className="text-xs uppercase tracking-wide text-muted-foreground">
+        {label}
+      </dt>
+      <dd className={cn("mt-0.5 break-all", mono && "font-mono text-xs")}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function ConfigCard({ config }: { config: SystemConfigDto }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Configuration</CardTitle>
+        <CardDescription>
+          Effective values assembled from the Pages environment.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <Field label="Environment" value={config.environment ?? "not set"} />
+          <Field
+            label="Max feeds"
+            value={formatNumber(config.maxFeedsPerInstance)}
+          />
+          <Field label="Better Auth URL" value={config.betterAuthUrl} mono />
+          <Field
+            label="SLO fallback"
+            value={formatDuration(config.stalenessFallbackMs)}
+          />
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BuildCard({ build }: { build: BuildInfoDto }) {
+  const url = safeExternalUrl(build.url);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Deployed build</CardTitle>
+        <CardDescription>
+          Reported by Cloudflare Pages; absent values mean the build metadata is
+          not exposed in this environment.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <Field
+            label="Commit"
+            value={build.commitSha ?? "not reported"}
+            mono
+          />
+          <Field label="Branch" value={build.branch ?? "not reported"} />
+          <Field
+            label="Built at"
+            value={
+              build.builtAt ? formatDateTime(build.builtAt) : "not reported"
+            }
+          />
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-muted-foreground">
+              Deployment URL
+            </dt>
+            <dd className="mt-0.5 break-all font-mono text-xs">
+              {url ? (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  {url}
+                </a>
+              ) : (
+                (build.url ?? "not reported")
+              )}
+            </dd>
+          </div>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TablesCard({ tables }: { tables: TableUsageDto[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Tables</CardTitle>
+        <CardDescription>
+          Items are counted from{" "}
+          <code className="font-mono text-xs">item_counters</code> and never
+          scanned. Sizes sum stored column payloads, not index overhead.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Table</TableHead>
+              <TableHead className="text-right">Rows</TableHead>
+              <TableHead className="text-right">Estimated size</TableHead>
+              <TableHead>Count source</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {tables.map((table) => (
+              <TableRow key={table.name}>
+                <TableCell className="font-mono text-xs">
+                  {table.name}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatNumber(table.count)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {table.estimatedBytes === null
+                    ? "not measured"
+                    : formatBytes(table.estimatedBytes)}
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {table.countSource === "counter"
+                    ? "item_counters"
+                    : "COUNT(*)"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BudgetRow({
+  label,
+  observed,
+  limit,
+}: {
+  label: string;
+  observed: string | null;
+  limit: string;
+}) {
+  return (
+    <TableRow>
+      <TableCell>{label}</TableCell>
+      <TableCell className="text-right tabular-nums">
+        {observed ?? "not available"}
+      </TableCell>
+      <TableCell className="text-right tabular-nums text-muted-foreground">
+        {limit}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function BudgetCard({
+  analytics,
+  tables,
+}: {
+  analytics: AnalyticsDto;
+  tables: TableUsageDto[];
+}) {
+  const usage = analytics.status === "ok" ? analytics.usage : null;
+  const measuredBytes = tables.reduce(
+    (total, table) => total + (table.estimatedBytes ?? 0),
+    0,
+  );
+  const allMeasured = tables.every((table) => table.estimatedBytes !== null);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Free-tier budget</CardTitle>
+        <CardDescription>
+          Limits are from the project plan. Observed values cover the last 24
+          hours when Cloudflare analytics is configured.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Resource</TableHead>
+              <TableHead className="text-right">Observed</TableHead>
+              <TableHead className="text-right">Free limit</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <BudgetRow
+              label="D1 rows read"
+              observed={usage ? formatNumber(usage.rowsRead) : null}
+              limit={formatNumber(FREE_TIER_LIMITS.d1RowsReadPerDay)}
+            />
+            <BudgetRow
+              label="D1 rows written"
+              observed={usage ? formatNumber(usage.rowsWritten) : null}
+              limit={formatNumber(FREE_TIER_LIMITS.d1RowsWrittenPerDay)}
+            />
+            <BudgetRow
+              label="Queue operations"
+              observed={
+                usage?.queueOperations != null
+                  ? formatNumber(usage.queueOperations)
+                  : null
+              }
+              limit={formatNumber(FREE_TIER_LIMITS.queueOperationsPerDay)}
+            />
+            <BudgetRow
+              label="D1 storage"
+              observed={
+                usage?.storageBytes != null
+                  ? formatBytes(usage.storageBytes)
+                  : null
+              }
+              limit={formatBytes(FREE_TIER_LIMITS.d1StorageBytes)}
+            />
+            <BudgetRow
+              label="Table payload estimate"
+              observed={
+                allMeasured
+                  ? formatBytes(measuredBytes)
+                  : `at least ${formatBytes(measuredBytes)}`
+              }
+              limit="not a limit"
+            />
+          </TableBody>
+        </Table>
+
+        {analytics.status === "ok" ? (
+          <p className="text-xs text-muted-foreground">
+            Analytics window: {formatDateTime(analytics.window.since)} —{" "}
+            {formatDateTime(analytics.window.until)}.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {analytics.status === "not_configured"
+              ? "Cloudflare analytics is not configured, so row and queue usage are unavailable."
+              : `Cloudflare analytics is unavailable: ${
+                  analytics.reason ?? "unknown error"
+                }.`}{" "}
+            Set the optional{" "}
+            <code className="font-mono text-xs">CF_ANALYTICS_API_TOKEN</code>{" "}
+            secret to populate observed values; see the runbook.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SloCard({ config }: { config: SystemConfigDto }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Freshness SLOs</CardTitle>
+        <CardDescription>
+          Maximum time since the last successful refresh before a source is
+          stalled.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Source</TableHead>
+              <TableHead className="text-right">SLO</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {config.stalenessSlo.map((slo) => (
+              <TableRow key={slo.source}>
+                <TableCell className="font-mono text-xs">
+                  {slo.source}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatDuration(slo.maxStalenessMs)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BindingRow({
+  label,
+  status,
+}: {
+  label: string;
+  status: BindingHealthStatus;
+}) {
+  const ok = status === "ok";
+  return (
+    <li className="flex items-center justify-between gap-3">
+      <span>{label}</span>
+      <Badge variant={ok ? "success" : "destructive"}>
+        {ok ? (
+          <CheckCircle2 className="mr-1 size-3" aria-hidden />
+        ) : (
+          <XCircle className="mr-1 size-3" aria-hidden />
+        )}
+        {ok ? "reachable" : "unreachable"}
+      </Badge>
+    </li>
+  );
+}
+
+function BindingsCard({
+  bindings,
+}: {
+  bindings: SystemOverviewDto["bindings"];
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Bindings</CardTitle>
+        <CardDescription>
+          Both databases must answer for reads and feed management to work.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="space-y-2 text-sm">
+          <BindingRow
+            label="boring-signal-admin (auth)"
+            status={bindings.dbAdmin}
+          />
+          <BindingRow
+            label="boring-signal (feeds & items)"
+            status={bindings.dbSignal}
+          />
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
