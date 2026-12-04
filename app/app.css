@@ -98,3 +98,23 @@
     -webkit-font-smoothing: antialiased;
   }
 }
+
+/* The picker indicator is laid out inline after the value, so a wide field
+   leaves the calendar icon beside the date text instead of the right edge. */
+input[type="date"] {
+  position: relative;
+  padding-right: 2.5rem;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  position: absolute;
+  right: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
