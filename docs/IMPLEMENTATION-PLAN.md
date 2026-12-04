@@ -1,7 +1,7 @@
 # Implementation Plan
 
-Status as of 2026-12-04. The foundation and every roadmap feature below are
-merged to `main`.
+Status as of 2026-12-04. The foundation, every roadmap feature, and M5
+hardening are merged to `main`.
 
 ## Shipped
 
@@ -52,20 +52,20 @@ merged to `main`.
 Migrations `0002`–`0005` are applied remotely. The `boring-signal-alerts`
 Worker is deployed separately from the Pages project.
 
-## Pending
-
 ### M5 hardening
 
-- **Preview deploys per PR** — add a `pull_request` workflow that builds and
-  runs `wrangler pages deploy build/client --branch "$GITHUB_HEAD_REF"`, then
-  comments the resulting `*.pages.dev` URL on the PR. Decide the preview
-  D1/binding and Turnstile/`BETTER_AUTH_URL` story first.
-- **Playwright login E2E** — cover magic-link sign-in and the authed shell in
-  CI.
-- **Lighthouse smoke** against the preview URL.
-- **Remove boring-signal's public feed endpoints** (`POST /api/feeds`,
-  `DELETE /api/feeds/:id`, `POST /api/feeds/opml`, and `POST /api/refresh` if
-  unused) in that repository now that this admin is the only feed writer.
+- **Preview deploys per PR** — `.github/workflows/preview-cloudflare.yml`
+  deploys `pr-<number>.boring-signal-admin.pages.dev` on every PR and upserts a
+  single preview comment (PR #27).
+- **Playwright login E2E** — `.github/workflows/e2e.yml` drives the real
+  magic-link flow against a local `wrangler pages dev` server (PR #29).
+- **Lighthouse smoke** — `.github/workflows/lighthouse.yml` audits the built SPA
+  with `@lhci/cli` (PR #28).
+- **boring-signal's public feed endpoints** — removed in that repository.
+
+## Pending
+
+Nothing is outstanding in this repository.
 
 ### Deferred (proposal)
 
