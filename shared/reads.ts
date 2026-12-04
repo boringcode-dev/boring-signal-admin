@@ -99,3 +99,61 @@ export interface RefreshResult {
   published: number;
   sources: string[];
 }
+
+/** One calendar day (UTC) of item ingestion, split by source. */
+export interface TrendDay {
+  /** ISO date, YYYY-MM-DD. */
+  date: string;
+  total: number;
+  /** Item count per source key for the day; absent sources are zero. */
+  bySource: Record<string, number>;
+}
+
+/** One source's ingestion over the trend window, for a sparkline. */
+export interface TrendSource {
+  /** Built-in key (`hackernews`) or user-feed key (`feed:<id>`). */
+  source: string;
+  label: string;
+  /** Items from this source across the whole window. */
+  total: number;
+  /** One count per day in the window, oldest first. */
+  series: number[];
+}
+
+/** Digests generated on one day (UTC). */
+export interface DigestCadencePoint {
+  /** ISO date, YYYY-MM-DD. */
+  date: string;
+  count: number;
+}
+
+/** How long ago a source last refreshed successfully. */
+export type StalenessBucket =
+  "under_1h" | "1_to_6h" | "6_to_24h" | "over_24h" | "never";
+
+export interface StalenessBucketCount {
+  bucket: StalenessBucket;
+  count: number;
+}
+
+/** Bounded, read-only trend data for the dashboard charts. */
+export interface TrendsDto {
+  /** Effective window length after clamping (1–90). */
+  days: number;
+  /** Inclusive first day, YYYY-MM-DD (UTC). */
+  windowStart: string;
+  /** Inclusive last day, YYYY-MM-DD (UTC). */
+  windowEnd: string;
+  /** Every day in the window, oldest first. */
+  daily: TrendDay[];
+  /** Sources with at least one item in the window, largest first. */
+  sources: TrendSource[];
+  /** Daily digest counts, oldest first; zero-filled. */
+  digestCadence: DigestCadencePoint[];
+  /** Current source freshness; every bucket present, in a fixed order. */
+  staleness: StalenessBucketCount[];
+  /** Total items ingested in the window. */
+  itemsTotal: number;
+  /** Total digests generated in the window. */
+  digestsTotal: number;
+}

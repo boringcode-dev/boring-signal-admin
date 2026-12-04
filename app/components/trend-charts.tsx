@@ -1,0 +1,297 @@
+// Dashboard trend charts. This module imports Recharts, so the dashboard
+// loads it with React.lazy: the chart code never ships in the initial bundle.
+// It owns its own query and its loading/empty/error states.
+
+import { useQuery } from "@tanstack/react-query";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+import type { StalenessBucket, TrendsDto } from "@shared/reads";
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetch } from "@/lib/api";
+
+const TREND_DAYS = 30;
+
+const SERIES_COLORS = [
+  "#2563eb",
+  "#059669",
+  "#d97706",
+  "#db2777",
+  "#7c3aed",
+  "#0891b2",
+  "#ea580c",
+  "#16a34a",
+] as const;
+
+const STALENESS_LABELS: Record<StalenessBucket, string> = {
+  under_1h: "< 1 h",
+  "1_to_6h": "1–6 h",
+  "6_to_24h": "6–24 h",
+  over_24h: "> 24 h",
+  never: "Never",
+};
+
+function seriesColor(index: number): string {
+  return SERIES_COLORS[index % SERIES_COLORS.length] ?? "#2563eb";
+}
+
+/** "YYYY-MM-DD" to "MM-DD"; anything unexpected renders empty. */
+function formatDayTick(value: unknown): string {
+  return typeof value === "string" ? value.slice(5) : "";
+}
+
+export default function TrendCharts() {
+  const trends = useQuery({
+    queryKey: ["trends", TREND_DAYS],
+    queryFn: () => apiFetch<TrendsDto>(`/trends?days=${TREND_DAYS}`),
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Trends</CardTitle>
+        <CardDescription>
+          Last {TREND_DAYS} days of ingestion, digest cadence, and source
+          freshness.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {trends.isPending ? (
+          <div className="space-y-3">
+            <Skeleton className="h-56 w-full" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        ) : trends.isError ? (
+          <p className="text-sm text-destructive" role="alert">
+            Could not load trends: {trends.error.message}
+          </p>
+        ) : (
+          <TrendBody data={trends.data} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TrendBody({ data }: { data: TrendsDto }) {
+  const chartData: Array<Record<string, string | number>> = data.daily.map(
+    (day) => {
+      const row: Record<string, string | number> = { date: day.date };
+      for (const [source, count] of Object.entries(day.bySource)) {
+        row[source] = count;
+      }
+      return row;
+    },
+  );
+
+  const stalenessData = data.staleness.map((bucket) => ({
+    bucket: STALENESS_LABELS[bucket.bucket],
+    count: bucket.count,
+  }));
+  const stalenessTotal = stalenessData.reduce(
+    (sum, bucket) => sum + bucket.count,
+    0,
+  );
+
+  return (
+    <div className="space-y-6">
+      <section className="space-y-2">
+        <h3 className="text-sm font-medium">Items per day</h3>
+        {data.itemsTotal === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No items were ingested in this window.
+          </p>
+        ) : (
+          <>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatDayTick}
+                    tick={{ fontSize: 11 }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    width={32}
+                    tick={{ fontSize: 11 }}
+                    tickLine={false}
+                  />
+                  <Tooltip labelFormatter={formatDayTick} />
+                  {data.sources.map((source, index) => (
+                    <Area
+                      key={source.source}
+                      type="monotone"
+                      dataKey={source.source}
+                      name={source.label}
+                      stackId="items"
+                      stroke={seriesColor(index)}
+                      fill={seriesColor(index)}
+                      fillOpacity={0.25}
+                      strokeWidth={1.5}
+                      isAnimationActive={false}
+                    />
+                  ))}
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {data.itemsTotal.toLocaleString()} items from{" "}
+              {data.sources.length} source{data.sources.length === 1 ? "" : "s"}
+              .
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="space-y-2 border-t pt-4">
+        <h3 className="text-sm font-medium">Digests per day</h3>
+        {data.digestsTotal === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No digests were generated in this window.
+          </p>
+        ) : (
+          <>
+            <div className="h-40 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.digestCadence}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatDayTick}
+                    tick={{ fontSize: 11 }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    width={32}
+                    tick={{ fontSize: 11 }}
+                    tickLine={false}
+                  />
+                  <Tooltip labelFormatter={formatDayTick} />
+                  <Bar
+                    dataKey="count"
+                    name="Digests"
+                    fill="#6366f1"
+                    radius={[3, 3, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {data.digestsTotal.toLocaleString()} digest
+              {data.digestsTotal === 1 ? "" : "s"} generated.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="space-y-2 border-t pt-4">
+        <h3 className="text-sm font-medium">Source activity</h3>
+        {data.sources.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No per-source activity in this window.
+          </p>
+        ) : (
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {data.sources.map((source, index) => (
+              <li key={source.source} className="rounded-lg border p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span
+                    className="truncate text-sm font-medium"
+                    title={source.label}
+                  >
+                    {source.label}
+                  </span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {source.total.toLocaleString()}
+                  </span>
+                </div>
+                <div className="mt-2 h-10 w-full" aria-hidden>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={source.series.map((value, i) => ({ i, value }))}
+                    >
+                      <Line
+                        type="monotone"
+                        dataKey="value"
+                        stroke={seriesColor(index)}
+                        strokeWidth={2}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-2 border-t pt-4">
+        <h3 className="text-sm font-medium">Source freshness</h3>
+        {stalenessTotal === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No source health data yet.
+          </p>
+        ) : (
+          <div className="h-40 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={stalenessData}
+                layout="vertical"
+                margin={{ left: 8, right: 16 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                <XAxis
+                  type="number"
+                  allowDecimals={false}
+                  tick={{ fontSize: 11 }}
+                  tickLine={false}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="bucket"
+                  width={64}
+                  tick={{ fontSize: 11 }}
+                  tickLine={false}
+                />
+                <Tooltip />
+                <Bar
+                  dataKey="count"
+                  name="Sources"
+                  fill="#10b981"
+                  radius={[0, 3, 3, 0]}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
