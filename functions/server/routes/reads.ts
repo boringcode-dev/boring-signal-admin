@@ -6,8 +6,9 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
 import { paginationSchema, refreshRequestSchema } from "@shared/contracts";
-import { ITEM_SORT_VALUES } from "@shared/reads";
+import { ITEM_SORT_VALUES, type RefreshResult } from "@shared/reads";
 
+import { auditActor, recordAudit } from "../audit";
 import {
   getDashboard,
   listDigests,
@@ -19,7 +20,8 @@ import {
 } from "../d1-read";
 import type { AppEnv } from "../env";
 import { parseBody } from "../http";
-import { listConfiguredSources, publishRefreshes } from "../queue";
+import { listConfiguredSources } from "../queue";
+import { publishAndRecordRefresh } from "../refresh-runs";
 
 const timeBoundSchema = (kind: "from" | "to") =>
   z
@@ -130,7 +132,27 @@ readsRoutes.post("/refresh", async (c) => {
   }
 
   const targets = requested ? [requested] : configured;
-  return c.json(
-    await publishRefreshes(c.env.REFRESH_QUEUE, targets, Date.now()),
+  const nowMs = Date.now();
+  // One receipt per action, written even when some sends fail; the failures
+  // are recorded on the receipt rather than thrown away.
+  const receipt = await publishAndRecordRefresh(
+    c.env.DB_ADMIN,
+    c.env.REFRESH_QUEUE,
+    targets,
+    c.get("session")?.email ?? "unknown",
+    nowMs,
   );
+  const failed = new Set(receipt.failedSources);
+  const body: RefreshResult = {
+    published: receipt.publishedCount,
+    sources: receipt.sources.filter((source) => !failed.has(source)),
+    failedSources: receipt.failedSources,
+  };
+  await recordAudit(c.env.DB_ADMIN, {
+    ...auditActor(c),
+    action: "refresh",
+    target: requested ?? "all",
+    after: body,
+  });
+  return c.json(body);
 });
