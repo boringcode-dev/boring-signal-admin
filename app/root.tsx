@@ -17,6 +17,10 @@ import { cn } from "@/lib/utils";
 import type { Route } from "./+types/root";
 import "./app.css";
 
+// Runs before first paint so the stored theme applies without a flash. The
+// postbuild step hashes it into the CSP, so it stays an inline script.
+const THEME_BOOT_SCRIPT = `(function(){try{var k="signal-admin-theme";var s=localStorage.getItem(k);var d=s==="dark"||((!s||s==="system")&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -34,6 +38,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="robots" content="noindex, nofollow" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <Meta />
         <Links />
       </head>

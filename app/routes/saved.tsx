@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Loader2 } from "lucide-react";
+import { Bookmark, Download, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -12,7 +12,11 @@ import {
   type SavedRetentionSetting,
 } from "@shared/saved";
 
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Card,
   CardContent,
@@ -51,6 +55,7 @@ export default function Saved() {
 
   const [daysInput, setDaysInput] = useState<string | null>(null);
   const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+  const [confirmRetention, setConfirmRetention] = useState(false);
 
   const savedDays = retention.data?.days ?? null;
   const daysValue = daysInput ?? (savedDays === null ? "" : String(savedDays));
@@ -80,6 +85,7 @@ export default function Saved() {
         method: "POST",
       }),
     onSuccess: async (result) => {
+      setConfirmRetention(false);
       toast.success(
         result.deleted === 0
           ? "No archived articles were older than the window."
@@ -128,21 +134,19 @@ export default function Saved() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Saved</h1>
-          <p className="text-sm text-muted-foreground">
-            Read-later archive usage per client key, largest first.
-          </p>
-        </div>
-        <a
-          href="/api/saved/export?format=csv"
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          <Download className="size-4" aria-hidden />
-          Export CSV
-        </a>
-      </div>
+      <PageHeader
+        title="Saved"
+        description="Read-later archive usage per client key, largest first."
+        actions={
+          <a
+            href="/api/saved/export?format=csv"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export CSV
+          </a>
+        }
+      />
 
       <Card>
         <CardHeader>
@@ -186,7 +190,7 @@ export default function Saved() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => runRetention.mutate()}
+              onClick={() => setConfirmRetention(true)}
               disabled={savedDays === null || runRetention.isPending}
             >
               {runRetention.isPending ? (
@@ -223,13 +227,16 @@ export default function Saved() {
               <Skeleton className="h-8 w-full" />
             </div>
           ) : usage.isError ? (
-            <p className="text-sm text-destructive" role="alert">
-              Could not load saved usage: {usage.error.message}
-            </p>
+            <ErrorState
+              message={`Could not load saved usage: ${usage.error.message}`}
+              onRetry={() => void usage.refetch()}
+            />
           ) : usage.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No archived articles yet.
-            </p>
+            <EmptyState
+              icon={Bookmark}
+              title="No archived articles yet"
+              description="Articles saved from the reader appear here with their storage usage."
+            />
           ) : (
             <Table>
               <TableHeader>
@@ -302,6 +309,22 @@ export default function Saved() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={confirmRetention}
+        onOpenChange={setConfirmRetention}
+        title="Run retention now?"
+        description={
+          savedDays === null
+            ? "No retention window is set."
+            : `Archived articles older than ${savedDays} day${
+                savedDays === 1 ? "" : "s"
+              } will be deleted. This cannot be undone.`
+        }
+        confirmLabel="Run retention"
+        busy={runRetention.isPending}
+        onConfirm={() => runRetention.mutate()}
+      />
     </div>
   );
 }

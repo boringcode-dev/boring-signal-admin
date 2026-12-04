@@ -50,8 +50,39 @@ const STALENESS_LABELS: Record<StalenessBucket, string> = {
   never: "Never",
 };
 
+const AXIS_TICK = { fill: "currentColor", fontSize: 11 } as const;
+
+const TOOLTIP_STYLE = {
+  background: "var(--color-card)",
+  border: "1px solid var(--color-border)",
+  borderRadius: "var(--radius-md)",
+  color: "var(--color-card-foreground)",
+  fontSize: 12,
+} as const;
+
 function seriesColor(index: number): string {
   return SERIES_COLORS[index % SERIES_COLORS.length] ?? "#2563eb";
+}
+
+function SourceLegend({
+  sources,
+}: {
+  sources: Array<{ source: string; label: string }>;
+}) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {sources.map((source, index) => (
+        <li key={source.source} className="flex items-center gap-1.5">
+          <span
+            className="size-2 rounded-full"
+            style={{ backgroundColor: seriesColor(index) }}
+            aria-hidden
+          />
+          {source.label}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** "YYYY-MM-DD" to "MM-DD"; anything unexpected renders empty. */
@@ -122,23 +153,31 @@ function TrendBody({ data }: { data: TrendsDto }) {
           </p>
         ) : (
           <>
-            <div className="h-56 w-full">
+            <div className="h-56 w-full text-muted-foreground">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="currentColor"
+                    strokeOpacity={0.15}
+                    vertical={false}
+                  />
                   <XAxis
                     dataKey="date"
                     tickFormatter={formatDayTick}
-                    tick={{ fontSize: 11 }}
+                    tick={AXIS_TICK}
                     tickLine={false}
                   />
                   <YAxis
                     allowDecimals={false}
                     width={32}
-                    tick={{ fontSize: 11 }}
+                    tick={AXIS_TICK}
                     tickLine={false}
                   />
-                  <Tooltip labelFormatter={formatDayTick} />
+                  <Tooltip
+                    labelFormatter={formatDayTick}
+                    contentStyle={TOOLTIP_STYLE}
+                  />
                   {data.sources.map((source, index) => (
                     <Area
                       key={source.source}
@@ -156,6 +195,7 @@ function TrendBody({ data }: { data: TrendsDto }) {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <SourceLegend sources={data.sources} />
             <p className="text-xs text-muted-foreground">
               {data.itemsTotal.toLocaleString()} items from{" "}
               {data.sources.length} source{data.sources.length === 1 ? "" : "s"}
@@ -173,23 +213,31 @@ function TrendBody({ data }: { data: TrendsDto }) {
           </p>
         ) : (
           <>
-            <div className="h-40 w-full">
+            <div className="h-40 w-full text-muted-foreground">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data.digestCadence}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="currentColor"
+                    strokeOpacity={0.15}
+                    vertical={false}
+                  />
                   <XAxis
                     dataKey="date"
                     tickFormatter={formatDayTick}
-                    tick={{ fontSize: 11 }}
+                    tick={AXIS_TICK}
                     tickLine={false}
                   />
                   <YAxis
                     allowDecimals={false}
                     width={32}
-                    tick={{ fontSize: 11 }}
+                    tick={AXIS_TICK}
                     tickLine={false}
                   />
-                  <Tooltip labelFormatter={formatDayTick} />
+                  <Tooltip
+                    labelFormatter={formatDayTick}
+                    contentStyle={TOOLTIP_STYLE}
+                  />
                   <Bar
                     dataKey="count"
                     name="Digests"
@@ -258,28 +306,33 @@ function TrendBody({ data }: { data: TrendsDto }) {
             No source health data yet.
           </p>
         ) : (
-          <div className="h-40 w-full">
+          <div className="h-40 w-full text-muted-foreground">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={stalenessData}
                 layout="vertical"
                 margin={{ left: 8, right: 16 }}
               >
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="currentColor"
+                  strokeOpacity={0.15}
+                  horizontal={false}
+                />
                 <XAxis
                   type="number"
                   allowDecimals={false}
-                  tick={{ fontSize: 11 }}
+                  tick={AXIS_TICK}
                   tickLine={false}
                 />
                 <YAxis
                   type="category"
                   dataKey="bucket"
                   width={64}
-                  tick={{ fontSize: 11 }}
+                  tick={AXIS_TICK}
                   tickLine={false}
                 />
-                <Tooltip />
+                <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Bar
                   dataKey="count"
                   name="Sources"

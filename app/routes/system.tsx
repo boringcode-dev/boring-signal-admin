@@ -11,6 +11,8 @@ import {
   type TableUsageDto,
 } from "@shared/system";
 
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -55,12 +57,10 @@ export default function System() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">System</h1>
-        <p className="text-sm text-muted-foreground">
-          Read-only deployment, storage, and free-tier budget status.
-        </p>
-      </div>
+      <PageHeader
+        title="System"
+        description="Read-only deployment, storage, and free-tier budget status."
+      />
 
       {system.isPending ? (
         <div className="space-y-4">
@@ -72,9 +72,10 @@ export default function System() {
           <Skeleton className="h-64 w-full" />
         </div>
       ) : system.isError ? (
-        <p className="text-sm text-destructive" role="alert">
-          Could not load system status: {system.error.message}
-        </p>
+        <ErrorState
+          message={`Could not load system status: ${system.error.message}`}
+          onRetry={() => void system.refetch()}
+        />
       ) : (
         <>
           <div className="grid gap-4 lg:grid-cols-2">

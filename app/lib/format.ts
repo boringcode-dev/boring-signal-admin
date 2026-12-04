@@ -12,6 +12,15 @@ export function formatDateTime(value: string | null | undefined): string {
   }).format(new Date(ms));
 }
 
+/** Local wall-clock time for "as of" labels; empty for an invalid value. */
+export function formatClockTime(ms: number): string {
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(
+    date,
+  );
+}
+
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
 
 /** Human-readable byte count with one decimal for units above bytes. */

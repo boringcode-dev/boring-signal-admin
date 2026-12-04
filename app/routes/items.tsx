@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Newspaper } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
@@ -10,11 +10,15 @@ import type {
   SourceHealthDto,
 } from "@shared/reads";
 
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -29,9 +33,6 @@ import { apiFetch } from "@/lib/api";
 import { formatDateTime, safeExternalUrl } from "@/lib/format";
 
 const PAGE_SIZE = 25;
-
-const SELECT_CLASS =
-  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50";
 
 interface FilterDraft {
   q: string;
@@ -118,46 +119,54 @@ export default function Items() {
   }
 
   const filterKey = [q, source, from, to, sort].join("|");
+  const sourceLabels = new Map(
+    (sources.data ?? []).map((entry) => [entry.source, entry.label]),
+  );
+  const labelFor = (key: string) => sourceLabels.get(key) ?? key;
+  const page = Math.floor(offset / PAGE_SIZE) + 1;
+  const firstOnPage = data && data.items.length > 0 ? offset + 1 : 0;
+  const lastOnPage = offset + (data?.items.length ?? 0);
+  const filtered = hasFilters({ q, source, from, to });
+
+  function clearFilters() {
+    setSearchParams({});
+  }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Items</h1>
-          <p className="text-sm text-muted-foreground">
-            Browse and search the stored feed items. Click a row for details.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href={exportHref("csv")}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Export CSV
-          </a>
-          <a
-            href={exportHref("json")}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Export JSON
-          </a>
-        </div>
-      </div>
+      <PageHeader
+        title="Items"
+        description="Browse and search the stored feed items. Click a row for details."
+        actions={
+          <>
+            <a
+              href={exportHref("csv")}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Download className="size-4" aria-hidden />
+              Export CSV
+            </a>
+            <a
+              href={exportHref("json")}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Download className="size-4" aria-hidden />
+              Export JSON
+            </a>
+          </>
+        }
+      />
 
-      <Card>
-        <CardContent className="pt-6">
-          <ItemsFilterForm
-            key={filterKey}
-            initial={{ q, source, from, to, sort }}
-            sources={sources.data ?? []}
-            sourcesError={sources.isError}
-            busy={busy}
-            onApply={applyFilters}
-          />
-        </CardContent>
-      </Card>
+      <div className="rounded-xl border bg-card p-4 shadow-sm">
+        <ItemsFilterForm
+          key={filterKey}
+          initial={{ q, source, from, to, sort }}
+          sources={sources.data ?? []}
+          sourcesError={sources.isError}
+          busy={busy}
+          onApply={applyFilters}
+        />
+      </div>
 
       <Card>
         <CardContent className="pt-6">
@@ -169,9 +178,10 @@ export default function Items() {
               <Skeleton className="h-8 w-full" />
             </div>
           ) : items.isError ? (
-            <p className="text-sm text-destructive" role="alert">
-              Could not load items: {items.error.message}
-            </p>
+            <ErrorState
+              message={`Could not load items: ${items.error.message}`}
+              onRetry={() => void items.refetch()}
+            />
           ) : data && data.items.length > 0 ? (
             <Table>
               <TableHeader>
@@ -187,25 +197,37 @@ export default function Items() {
                   <ItemRow
                     key={item.id}
                     item={item}
+                    sourceLabel={labelFor(item.source)}
                     onOpen={() => setSelectedId(item.id)}
                   />
                 ))}
               </TableBody>
             </Table>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {hasFilters({ q, source, from, to })
-                ? "No items match these filters."
-                : "No items have been stored yet."}
-            </p>
+            <EmptyState
+              icon={Newspaper}
+              title={filtered ? "No items match these filters" : "No items yet"}
+              description={
+                filtered
+                  ? "Try widening the search or clearing the date range."
+                  : "Items appear here after the first source refresh."
+              }
+              action={
+                filtered ? (
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : null
+              }
+            />
           )}
         </CardContent>
       </Card>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          {data
-            ? `${data.items.length} item${data.items.length === 1 ? "" : "s"} from offset ${offset}`
+          {data && data.items.length > 0
+            ? `Showing ${firstOnPage}–${lastOnPage} · page ${page}`
             : null}
         </p>
         <div className="flex gap-2">
@@ -215,6 +237,7 @@ export default function Items() {
             onClick={() => setPage(Math.max(0, offset - PAGE_SIZE))}
             disabled={offset === 0 || busy}
           >
+            <ChevronLeft className="size-4" aria-hidden />
             Previous
           </Button>
           <Button
@@ -224,6 +247,7 @@ export default function Items() {
             disabled={!data?.hasMore || busy}
           >
             Next
+            <ChevronRight className="size-4" aria-hidden />
           </Button>
         </div>
       </div>
@@ -234,9 +258,14 @@ export default function Items() {
           if (!open) setSelectedId(null);
         }}
         title={selected?.title ?? ""}
-        description={selected ? selected.source : undefined}
+        description={selected ? labelFor(selected.source) : undefined}
       >
-        {selected ? <ItemDetails item={selected} /> : null}
+        {selected ? (
+          <ItemDetails
+            item={selected}
+            sourceLabel={labelFor(selected.source)}
+          />
+        ) : null}
       </Sheet>
     </div>
   );
@@ -302,11 +331,10 @@ function ItemsFilterForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="item-source">Source</Label>
-          <select
+          <Select
             id="item-source"
             value={source}
             onChange={(event) => setSource(event.target.value)}
-            className={SELECT_CLASS}
           >
             <option value="">All sources</option>
             {selectedMissing ? <option value={source}>{source}</option> : null}
@@ -315,7 +343,7 @@ function ItemsFilterForm({
                 {entry.label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="item-from">From</Label>
@@ -339,15 +367,14 @@ function ItemsFilterForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="item-sort">Sort</Label>
-          <select
+          <Select
             id="item-sort"
             value={sort}
             onChange={(event) => setSort(readSort(event.target.value))}
-            className={SELECT_CLASS}
           >
             <option value="recency">Newest first</option>
             <option value="score">Highest score</option>
-          </select>
+          </Select>
         </div>
       </div>
 
@@ -368,7 +395,15 @@ function ItemsFilterForm({
   );
 }
 
-function ItemRow({ item, onOpen }: { item: ItemDto; onOpen: () => void }) {
+function ItemRow({
+  item,
+  sourceLabel,
+  onOpen,
+}: {
+  item: ItemDto;
+  sourceLabel: string;
+  onOpen: () => void;
+}) {
   const href = safeExternalUrl(item.url);
   return (
     <TableRow
@@ -400,8 +435,8 @@ function ItemRow({ item, onOpen }: { item: ItemDto; onOpen: () => void }) {
           <span className="font-medium">{item.title}</span>
         )}
       </TableCell>
-      <TableCell className="font-mono text-xs text-muted-foreground">
-        {item.source}
+      <TableCell className="text-muted-foreground">
+        <span title={item.source}>{sourceLabel}</span>
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {item.score ?? "—"}
@@ -413,7 +448,13 @@ function ItemRow({ item, onOpen }: { item: ItemDto; onOpen: () => void }) {
   );
 }
 
-function ItemDetails({ item }: { item: ItemDto }) {
+function ItemDetails({
+  item,
+  sourceLabel,
+}: {
+  item: ItemDto;
+  sourceLabel: string;
+}) {
   const original = safeExternalUrl(item.url);
   const comments = safeExternalUrl(item.commentsUrl);
 
@@ -437,8 +478,13 @@ function ItemDetails({ item }: { item: ItemDto }) {
         <dd className="col-span-2 break-words">{item.author ?? "—"}</dd>
 
         <dt className="text-muted-foreground">Source</dt>
-        <dd className="col-span-2">
-          <Badge variant="secondary">{item.source}</Badge>
+        <dd className="col-span-2 flex flex-wrap items-center gap-2">
+          <Badge variant="secondary">{sourceLabel}</Badge>
+          {sourceLabel !== item.source ? (
+            <span className="font-mono text-xs text-muted-foreground">
+              {item.source}
+            </span>
+          ) : null}
         </dd>
 
         <dt className="text-muted-foreground">Score</dt>
