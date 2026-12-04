@@ -12,3 +12,5 @@ build/
 .playwright-mcp/
 .superpowers/
 .DS_Store
+playwright-report/
+test-results/

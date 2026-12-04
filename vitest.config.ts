@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
@@ -11,5 +11,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.spec.ts"],
+    // tests/e2e holds Playwright specs; Vitest must not try to run them.
+    exclude: [...configDefaults.exclude, "tests/e2e/**"],
   },
 });
