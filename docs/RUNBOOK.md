@@ -75,6 +75,36 @@ ADMIN_SEED_EMAIL=someone@example.com npm run db:seed:remote
 The seed is idempotent (`ON CONFLICT(email) DO NOTHING`) and grants the
 `admin` role with `emailVerified = 1`.
 
+## Stalled-source alerts (cron Worker)
+
+`workers/alerts` is a standalone scheduled Worker deployed separately from
+Pages. It runs hourly, reads `sync_state` and the enabled feeds from
+`DB_SIGNAL`, derives health with the same SLOs as
+`functions/server/health.ts`, and emails every
+`DB_ADMIN.user` row whose `role = 'admin'`. Alerts fire on entry into the
+unhealthy range and on escalation from degraded to stalled; repeated hourly
+observations are silent, and recovery sends a follow-up. Dedupe state
+lives in `source_alert_state` (DB_ADMIN), created by
+`db/migrations/0004_source_alert_state.sql`.
+
+The D1 IDs in `workers/alerts/wrangler.toml` mirror the root config. Apply the
+new table with the root config (which owns the admin database), then deploy the
+Worker:
+
+```bash
+npm run db:migrate:remote
+
+# One-time: store the Email Sending token on the Worker.
+npx wrangler secret put EMAIL_API_TOKEN --config workers/alerts/wrangler.toml
+
+npx wrangler deploy --config workers/alerts/wrangler.toml
+```
+
+`CLOUDFLARE_ACCOUNT_ID` is a plain `[vars]` entry in the Worker config. The
+Worker's token needs the same **Account → Email Sending → Edit** permission as
+the Pages project. Recipients are read-only: add an admin with
+`npm run db:seed:remote` (see "Adding an admin").
+
 ## GitHub Actions
 
 Repository secrets:

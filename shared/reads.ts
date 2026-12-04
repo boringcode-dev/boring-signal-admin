@@ -54,6 +54,11 @@ export interface SourceHealthDto {
   stale: boolean;
 }
 
+/** Item browse order. Search results stay relevance-first; `sort` breaks ties. */
+export const ITEM_SORT_VALUES = ["recency", "score"] as const;
+
+export type ItemSort = (typeof ITEM_SORT_VALUES)[number];
+
 export interface ItemDto {
   id: number;
   source: string;
@@ -88,7 +93,13 @@ export interface DigestDto {
 }
 
 export interface SavedUsageRow {
-  /** First eight characters of the key hash, never the full hash. */
+  /**
+   * Full SHA-256 hex key hash. The usage endpoint is admin-only, and the
+   * purge endpoint needs an unambiguous address, so the full hash is sent;
+   * the UI still renders `maskedKey`.
+   */
+  keyHash: string;
+  /** First eight characters of the key hash, for display. */
   maskedKey: string;
   articleCount: number;
   totalBytes: number;
@@ -96,6 +107,84 @@ export interface SavedUsageRow {
 }
 
 export interface RefreshResult {
+  /** Sources whose queue send was accepted. */
   published: number;
   sources: string[];
+  /** Sources whose queue send failed; recorded on the run receipt. */
+  failedSources: string[];
+}
+
+/**
+ * One appended refresh receipt. `didNotAdvance` is computed when the list is
+ * read: sources in the run whose `sync_state.last_attempt_at` has not moved
+ * past the run's `created_at`. It stays empty until the run is older than the
+ * grace window, so a just-queued run is never flagged.
+ */
+export interface RefreshRunDto {
+  id: string;
+  /** Admin email that triggered the run. */
+  triggeredBy: string;
+  createdAt: string;
+  sources: string[];
+  publishedCount: number;
+  failedSources: string[];
+  didNotAdvance: string[];
+}
+
+/** One calendar day (UTC) of item ingestion, split by source. */
+export interface TrendDay {
+  /** ISO date, YYYY-MM-DD. */
+  date: string;
+  total: number;
+  /** Item count per source key for the day; absent sources are zero. */
+  bySource: Record<string, number>;
+}
+
+/** One source's ingestion over the trend window, for a sparkline. */
+export interface TrendSource {
+  /** Built-in key (`hackernews`) or user-feed key (`feed:<id>`). */
+  source: string;
+  label: string;
+  /** Items from this source across the whole window. */
+  total: number;
+  /** One count per day in the window, oldest first. */
+  series: number[];
+}
+
+/** Digests generated on one day (UTC). */
+export interface DigestCadencePoint {
+  /** ISO date, YYYY-MM-DD. */
+  date: string;
+  count: number;
+}
+
+/** How long ago a source last refreshed successfully. */
+export type StalenessBucket =
+  "under_1h" | "1_to_6h" | "6_to_24h" | "over_24h" | "never";
+
+export interface StalenessBucketCount {
+  bucket: StalenessBucket;
+  count: number;
+}
+
+/** Bounded, read-only trend data for the dashboard charts. */
+export interface TrendsDto {
+  /** Effective window length after clamping (1–90). */
+  days: number;
+  /** Inclusive first day, YYYY-MM-DD (UTC). */
+  windowStart: string;
+  /** Inclusive last day, YYYY-MM-DD (UTC). */
+  windowEnd: string;
+  /** Every day in the window, oldest first. */
+  daily: TrendDay[];
+  /** Sources with at least one item in the window, largest first. */
+  sources: TrendSource[];
+  /** Daily digest counts, oldest first; zero-filled. */
+  digestCadence: DigestCadencePoint[];
+  /** Current source freshness; every bucket present, in a fixed order. */
+  staleness: StalenessBucketCount[];
+  /** Total items ingested in the window. */
+  itemsTotal: number;
+  /** Total digests generated in the window. */
+  digestsTotal: number;
 }
