@@ -1,0 +1,100 @@
+name: E2E
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Apply admin D1 migrations
+        run: npm run db:migrate:local
+
+      - name: Seed the admin account
+        run: npm run db:seed:local
+        env:
+          ADMIN_SEED_EMAIL: phatpham9@gmail.com
+
+      # The dashboard reads boring-signal's D1. A fresh local database has no
+      # tables, so create the handful the dashboard query needs.
+      - name: Initialize local signal D1 schema
+        run: npx wrangler d1 execute boring-signal --local --file=tests/e2e/signal-schema.sql
+
+      - name: Write local environment
+        run: |
+          SECRET=$(openssl rand -hex 32)
+          cat > .dev.vars <<EOF
+          ENVIRONMENT=development
+          BETTER_AUTH_SECRET=${SECRET}
+          BETTER_AUTH_URL=http://localhost:8788
+          ADMIN_SEED_EMAIL=phatpham9@gmail.com
+          EOF
+
+      # No webServer in playwright.config.ts: the test reads this log to
+      # recover the development magic link.
+      - name: Start the preview server
+        run: |
+          npx wrangler pages dev build/client --port 8788 > /tmp/bsa-e2e-server.log 2>&1 &
+          echo $! > /tmp/bsa-e2e-server.pid
+
+      - name: Wait for the server
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -sf http://localhost:8788/login > /dev/null; then
+              echo "preview server is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::preview server did not start in time"
+          tail -n 100 /tmp/bsa-e2e-server.log || true
+          exit 1
+
+      - name: Run Playwright tests
+        run: npm run test:e2e
+        env:
+          E2E_SERVER_LOG: /tmp/bsa-e2e-server.log
+          ADMIN_SEED_EMAIL: phatpham9@gmail.com
+
+      - name: Show server log
+        if: failure()
+        run: tail -n 200 /tmp/bsa-e2e-server.log || true
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -13,3 +13,5 @@ build/
 .superpowers/
 .DS_Store
 .lighthouseci/
+playwright-report/
+test-results/
