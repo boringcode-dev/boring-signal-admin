@@ -25,15 +25,21 @@ function isUnhealthy(
   return state === "degraded" || state === "stalled";
 }
 
+const SEVERITY: Readonly<Record<SourceHealthState, number>> = {
+  ok: 0,
+  degraded: 1,
+  stalled: 2,
+};
+
 /**
- * Edge-triggers alerts at the healthy/unhealthy boundary.
+ * Edge-triggers an alert on every state change that moves deeper into the
+ * unhealthy range, so a worsening source is never silently downgraded:
  *
- * - `ok` (or no stored state) → `degraded` / `stalled`: notify once.
+ * - `ok` (or no stored state) → `degraded` / `stalled`: notify.
+ * - `degraded` → `stalled`: notify an escalation.
  * - `degraded` / `stalled` → `ok`: recovery notification.
- * - Movement within the unhealthy range (`degraded` ↔ `stalled`) is part of
- *   the same incident and stays silent, so one incident sends one email and
- *   recovery sends the follow-up.
- * - No change: silent.
+ * - `stalled` → `degraded`: an improvement within the same incident, silent.
+ * - Same state: silent, so hourly observations never repeat an email.
  */
 export function decideAlert(
   previousState: SourceHealthState | null,
@@ -45,11 +51,13 @@ export function decideAlert(
       : { notify: false, kind: null, previousState, nextState };
   }
 
-  if (isUnhealthy(previousState)) {
-    return { notify: false, kind: null, previousState, nextState };
+  const previousSeverity =
+    previousState === null ? SEVERITY.ok : SEVERITY[previousState];
+  if (SEVERITY[nextState] > previousSeverity) {
+    return { notify: true, kind: nextState, previousState, nextState };
   }
 
-  return { notify: true, kind: nextState, previousState, nextState };
+  return { notify: false, kind: null, previousState, nextState };
 }
 
 export interface AlertEmailContent {

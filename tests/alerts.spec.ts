@@ -53,8 +53,11 @@ describe("decideAlert", () => {
     expect(decideAlert("ok", "ok").notify).toBe(false);
   });
 
-  it("treats movement within the unhealthy range as one incident", () => {
-    expect(decideAlert("degraded", "stalled").notify).toBe(false);
+  it("escalates when an incident deepens from degraded to stalled", () => {
+    expectNotify(decideAlert("degraded", "stalled"), "stalled");
+  });
+
+  it("stays silent when severity improves but has not recovered", () => {
     expect(decideAlert("stalled", "degraded").notify).toBe(false);
   });
 

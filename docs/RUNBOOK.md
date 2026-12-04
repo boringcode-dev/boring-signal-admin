@@ -81,8 +81,9 @@ The seed is idempotent (`ON CONFLICT(email) DO NOTHING`) and grants the
 Pages. It runs hourly, reads `sync_state` and the enabled feeds from
 `DB_SIGNAL`, derives health with the same SLOs as
 `functions/server/health.ts`, and emails every
-`DB_ADMIN.user` row whose `role = 'admin'`. One incident sends one email at
-the healthy → unhealthy boundary; recovery sends one follow-up. Dedupe state
+`DB_ADMIN.user` row whose `role = 'admin'`. Alerts fire on entry into the
+unhealthy range and on escalation from degraded to stalled; repeated hourly
+observations are silent, and recovery sends a follow-up. Dedupe state
 lives in `source_alert_state` (DB_ADMIN), created by
 `db/migrations/0004_source_alert_state.sql`.
 
