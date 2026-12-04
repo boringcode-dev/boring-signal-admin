@@ -7,6 +7,7 @@ import { requireAdmin } from "./middleware";
 import { adminsRoutes } from "./routes/admins";
 import { auditRoutes } from "./routes/audit";
 import { authRoutes } from "./routes/auth";
+import { exportRoutes } from "./routes/export";
 import { feedsRoutes } from "./routes/feeds";
 import { readsRoutes } from "./routes/reads";
 import { refreshRunsRoutes } from "./routes/refresh-runs";
@@ -53,6 +54,7 @@ app.route("/", auditRoutes);
 app.route("/", adminsRoutes);
 app.route("/", savedRetentionRoutes);
 app.route("/", trendsRoutes);
+app.route("/", exportRoutes);
 
 app.notFound((c) => c.json(problem(404, "Not Found"), 404));
 

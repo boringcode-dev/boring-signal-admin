@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
@@ -108,15 +109,41 @@ export default function Items() {
     setSearchParams(params);
   }
 
+  function exportHref(format: "csv" | "json"): string {
+    const params = new URLSearchParams({ format });
+    if (source) params.set("source", source);
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    return `/api/items/export?${params.toString()}`;
+  }
+
   const filterKey = [q, source, from, to, sort].join("|");
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Items</h1>
-        <p className="text-sm text-muted-foreground">
-          Browse and search the stored feed items. Click a row for details.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Items</h1>
+          <p className="text-sm text-muted-foreground">
+            Browse and search the stored feed items. Click a row for details.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={exportHref("csv")}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export CSV
+          </a>
+          <a
+            href={exportHref("json")}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export JSON
+          </a>
+        </div>
       </div>
 
       <Card>

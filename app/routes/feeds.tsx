@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  Download,
   FlaskConical,
   Loader2,
   Pencil,
@@ -22,7 +23,7 @@ import type {
 } from "@shared/feeds";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -282,9 +283,18 @@ export default function Feeds() {
             Add, pause, and remove the sources boring-signal refreshes.
           </p>
         </div>
-        <Badge variant={atCap ? "warning" : "secondary"}>
-          {feeds.length} / {cap} feeds
-        </Badge>
+        <div className="flex items-center gap-2">
+          <a
+            href="/api/feeds/export"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Export OPML
+          </a>
+          <Badge variant={atCap ? "warning" : "secondary"}>
+            {feeds.length} / {cap} feeds
+          </Badge>
+        </div>
       </div>
 
       <Card>
