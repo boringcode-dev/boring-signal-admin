@@ -37,13 +37,16 @@ export async function listConfiguredSources(db: D1Database): Promise<string[]> {
 
 export interface PublishResult {
   published: number;
+  /** Sources whose message the queue accepted. */
   sources: string[];
+  /** Sources whose send threw; returned so the receipt can record them. */
+  failedSources: string[];
 }
 
 /**
  * Publishes one refresh message per source. A send failure is reported, not
- * thrown: the caller returns what was accepted and boring-signal's next cron
- * tick retries the rest.
+ * thrown: the caller returns what was accepted and records the rest on the
+ * run receipt, while boring-signal's next cron tick retries them.
  */
 export async function publishRefreshes(
   queue: Queue<unknown>,
@@ -51,11 +54,13 @@ export async function publishRefreshes(
   nowMs: number = Date.now(),
 ): Promise<PublishResult> {
   const accepted: string[] = [];
+  const failed: string[] = [];
   for (const source of sources) {
     try {
       await queue.send(refreshMessage(source, nowMs));
       accepted.push(source);
     } catch (error) {
+      failed.push(source);
       console.error(
         JSON.stringify({
           event: "refresh_publish_failed",
@@ -65,5 +70,9 @@ export async function publishRefreshes(
       );
     }
   }
-  return { published: accepted.length, sources: accepted };
+  return {
+    published: accepted.length,
+    sources: accepted,
+    failedSources: failed,
+  };
 }

@@ -9,6 +9,7 @@ import { auditRoutes } from "./routes/audit";
 import { authRoutes } from "./routes/auth";
 import { feedsRoutes } from "./routes/feeds";
 import { readsRoutes } from "./routes/reads";
+import { refreshRunsRoutes } from "./routes/refresh-runs";
 import { savedRetentionRoutes } from "./routes/saved-retention";
 
 export const app = new Hono<AppEnv>().basePath("/api");
@@ -45,6 +46,7 @@ app.get("/health", async (c) => {
 app.get("/session", (c) => c.json({ user: c.get("session") }));
 
 app.route("/", readsRoutes);
+app.route("/", refreshRunsRoutes);
 app.route("/", feedsRoutes);
 app.route("/", auditRoutes);
 app.route("/", savedRetentionRoutes);
