@@ -6,13 +6,20 @@
 
 import type {
   DashboardSummary,
+  DigestCadencePoint,
   DigestDto,
   DigestSummary,
   ItemDto,
   ItemPage,
+  ItemSort,
   SavedUsageRow,
   SourceHealthDto,
   SourceKind,
+  StalenessBucket,
+  StalenessBucketCount,
+  TrendDay,
+  TrendSource,
+  TrendsDto,
 } from "@shared/reads";
 
 import {
@@ -302,21 +309,105 @@ export async function getDashboard(
   };
 }
 
+/** A validated item time bound: a normalized UTC instant plus comparison mode. */
+export interface ItemTimeBound {
+  /** Canonical ISO-8601 timestamp, comparable to stored timestamps as text. */
+  value: string;
+  /**
+   * Date-only `to` bounds are exclusive (the midnight after the selected
+   * day), so the whole selected day is included. Timestamp bounds are
+   * inclusive.
+   */
+  exclusive: boolean;
+}
+
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const TIMESTAMP_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** Epoch ms for a real calendar date, or null for an out-of-range one. */
+function utcMidnightMs(
+  year: number,
+  month: number,
+  day: number,
+): number | null {
+  const ms = Date.UTC(year, month - 1, day);
+  const date = new Date(ms);
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+    ? ms
+    : null;
+}
+
+/**
+ * Validates an ISO-8601 date (`YYYY-MM-DD`) or offset timestamp and normalizes
+ * it to UTC. Date-only `to` bounds become the exclusive next midnight, so a
+ * `YYYY-MM-DD` range includes the whole end day regardless of time of day.
+ * Returns null for malformed dates, impossible calendar days, missing
+ * timezone offsets, and invalid clock values.
+ */
+export function parseItemTimeBound(
+  raw: string,
+  kind: "from" | "to",
+): ItemTimeBound | null {
+  const value = raw.trim();
+
+  const dateOnly = DATE_ONLY_RE.exec(value);
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    const ms = utcMidnightMs(Number(year), Number(month), Number(day));
+    if (ms === null) return null;
+    if (kind === "to") {
+      return {
+        value: new Date(ms + 24 * 60 * 60 * 1000).toISOString(),
+        exclusive: true,
+      };
+    }
+    return { value: new Date(ms).toISOString(), exclusive: false };
+  }
+
+  const timestamp = TIMESTAMP_RE.exec(value);
+  if (!timestamp) return null;
+  const [, year, month, day, hour, minute, second] = timestamp;
+  if (utcMidnightMs(Number(year), Number(month), Number(day)) === null) {
+    return null;
+  }
+  if (Number(hour) > 23 || Number(minute) > 59 || Number(second ?? "0") > 59) {
+    return null;
+  }
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return null;
+  return { value: new Date(ms).toISOString(), exclusive: false };
+}
+
+const ITEM_TIME_EXPR = "coalesce(items.published_at, items.first_seen_at)";
+
+const ITEM_SCORE_ORDER = `
+  items.score IS NULL ASC,
+  items.score DESC,
+  ${ITEM_ORDER}
+`;
+
 export interface ListItemsParams {
   limit: number;
   offset: number;
   source?: string;
   q?: string;
+  from?: ItemTimeBound;
+  to?: ItemTimeBound;
+  sort?: ItemSort;
 }
 
 /**
- * One page of items. Search uses the FTS5 index; the browse path uses the
- * index-friendly recency order. Fetches `limit + 1` rows so `hasMore` needs
- * no COUNT.
+ * One page of items. Search uses the FTS5 index and stays relevance-first,
+ * with `sort` breaking ties; the browse path is ordered by `sort` alone.
+ * Source and time filters combine with search as additional AND conditions.
+ * Fetches `limit + 1` rows so `hasMore` needs no COUNT.
  */
 export async function listItems(
   db: D1Database,
-  { limit, offset, source, q }: ListItemsParams,
+  { limit, offset, source, q, from, to, sort = "recency" }: ListItemsParams,
 ): Promise<ItemPage> {
   const conditions: string[] = [];
   const args: unknown[] = [];
@@ -333,12 +424,23 @@ export async function listItems(
     args.push(sourceFilter);
   }
 
+  if (from) {
+    conditions.push(`${ITEM_TIME_EXPR} >= ?`);
+    args.push(from.value);
+  }
+
+  if (to) {
+    conditions.push(`${ITEM_TIME_EXPR} ${to.exclusive ? "<" : "<="} ?`);
+    args.push(to.value);
+  }
+
   const join = query ? "JOIN items_fts ON items_fts.rowid = items.id" : "";
   const where =
     conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const sortOrder = sort === "score" ? ITEM_SCORE_ORDER : ITEM_ORDER;
   const order = query
-    ? `ORDER BY bm25(items_fts, 20.0, 4.0, 1.0, 1.0) ASC, ${ITEM_ORDER}`
-    : `ORDER BY ${ITEM_ORDER}`;
+    ? `ORDER BY bm25(items_fts, 20.0, 4.0, 1.0, 1.0) ASC, ${sortOrder}`
+    : `ORDER BY ${sortOrder}`;
 
   const { results } = await db
     .prepare(
@@ -412,9 +514,308 @@ export async function listSavedUsage(
     .all<SavedRow>();
 
   return results.map((row) => ({
+    keyHash: row.key_hash,
     maskedKey: maskKey(row.key_hash),
     articleCount: row.article_count,
     totalBytes: row.total_bytes,
     newestArchivedAt: row.newest_archived_at,
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Trends
+// ---------------------------------------------------------------------------
+
+/** Default trend window. Thirty days keeps the row scan tiny on the free tier. */
+export const DEFAULT_TREND_DAYS = 30;
+/** Hard cap so an oversized `days` query can never fan out the scan. */
+export const MAX_TREND_DAYS = 90;
+
+const DAY_MS = 86_400_000;
+
+/** The resolved day window and the ISO bounds the SQL queries bind. */
+export interface TrendWindow {
+  days: number;
+  /** Every day in the window, oldest first (YYYY-MM-DD, UTC). */
+  dates: string[];
+  /** Inclusive lower bound for `first_seen_at` / `created_at`. */
+  startIso: string;
+  /** Exclusive upper bound (midnight after the final day). */
+  endIso: string;
+}
+
+/** One aggregated `items` row: a day, a source, and that pair's count. */
+export interface TrendItemDayRow {
+  day: string;
+  source: string;
+  count: number;
+}
+
+/** One aggregated `digests` row: a day and its count. */
+export interface TrendDigestDayRow {
+  day: string;
+  count: number;
+}
+
+/** A `sync_state` row joined with its feed label (null for built-ins). */
+export interface TrendSourceRow {
+  source: string;
+  lastSuccessAt: string | null;
+  label: string | null;
+}
+
+export interface AssembleTrendsInput {
+  window: TrendWindow;
+  itemRows: ReadonlyArray<TrendItemDayRow>;
+  digestRows: ReadonlyArray<TrendDigestDayRow>;
+  sourceRows: ReadonlyArray<TrendSourceRow>;
+  nowMs: number;
+}
+
+/** Fixed presentation order for the staleness buckets. */
+const STALENESS_BUCKETS: readonly StalenessBucket[] = [
+  "under_1h",
+  "1_to_6h",
+  "6_to_24h",
+  "over_24h",
+  "never",
+];
+
+function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function toCount(value: unknown): number {
+  const count = Number(value);
+  return Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0;
+}
+
+/**
+ * Resolves the bounded window ending today (UTC). `days` is clamped to
+ * [1, MAX_TREND_DAYS]; a non-finite value falls back to the default. The ISO
+ * bounds compare lexicographically against boring-signal's ISO-8601 columns,
+ * and the exclusive upper bound is tomorrow's UTC midnight.
+ */
+export function buildTrendWindow(days: number, nowMs: number): TrendWindow {
+  const requested = Number.isFinite(days) ? days : DEFAULT_TREND_DAYS;
+  const effectiveDays = Math.min(
+    MAX_TREND_DAYS,
+    Math.max(1, Math.trunc(requested)),
+  );
+  const now = new Date(nowMs);
+  const todayMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const startMs = todayMs - (effectiveDays - 1) * DAY_MS;
+  const dates = Array.from({ length: effectiveDays }, (_, index) =>
+    utcDay(startMs + index * DAY_MS),
+  );
+  return {
+    days: effectiveDays,
+    dates,
+    startIso: `${utcDay(startMs)}T00:00:00.000Z`,
+    endIso: `${utcDay(todayMs + DAY_MS)}T00:00:00.000Z`,
+  };
+}
+
+function stalenessBucket(
+  lastSuccessAt: string | null,
+  nowMs: number,
+): StalenessBucket {
+  const successMs = lastSuccessAt ? Date.parse(lastSuccessAt) : Number.NaN;
+  if (!Number.isFinite(successMs)) return "never";
+  const ageMs = Math.max(0, nowMs - successMs);
+  if (ageMs < 60 * 60 * 1000) return "under_1h";
+  if (ageMs < 6 * 60 * 60 * 1000) return "1_to_6h";
+  if (ageMs < 24 * 60 * 60 * 1000) return "6_to_24h";
+  return "over_24h";
+}
+
+/**
+ * Assembles the response from already-aggregated rows. Every series is
+ * zero-filled to the full window so the charts never have to reason about
+ * missing days, and rows outside the window are ignored defensively.
+ */
+export function assembleTrends({
+  window,
+  itemRows,
+  digestRows,
+  sourceRows,
+  nowMs,
+}: AssembleTrendsInput): TrendsDto {
+  const dateSet = new Set(window.dates);
+
+  const countsByDay = new Map<string, Map<string, number>>();
+  const totalsBySource = new Map<string, number>();
+  let itemsTotal = 0;
+
+  for (const row of itemRows) {
+    if (!dateSet.has(row.day)) continue;
+    const count = toCount(row.count);
+    if (count === 0) continue;
+    let perSource = countsByDay.get(row.day);
+    if (!perSource) {
+      perSource = new Map<string, number>();
+      countsByDay.set(row.day, perSource);
+    }
+    perSource.set(row.source, (perSource.get(row.source) ?? 0) + count);
+    totalsBySource.set(
+      row.source,
+      (totalsBySource.get(row.source) ?? 0) + count,
+    );
+    itemsTotal += count;
+  }
+
+  const daily: TrendDay[] = window.dates.map((date) => {
+    const perSource = countsByDay.get(date);
+    const bySource: Record<string, number> = {};
+    let total = 0;
+    if (perSource) {
+      for (const [source, count] of perSource) {
+        bySource[source] = count;
+        total += count;
+      }
+    }
+    return { date, total, bySource };
+  });
+
+  const labelBySource = new Map<string, string>();
+  for (const row of sourceRows) {
+    const label = (row.label ?? "").trim();
+    labelBySource.set(row.source, label !== "" ? label : row.source);
+  }
+
+  const sources: TrendSource[] = [...totalsBySource.keys()]
+    .map((source) => ({
+      source,
+      label: labelBySource.get(source) ?? source,
+      total: totalsBySource.get(source) ?? 0,
+      series: window.dates.map(
+        (date) => countsByDay.get(date)?.get(source) ?? 0,
+      ),
+    }))
+    .sort((a, b) => b.total - a.total || a.source.localeCompare(b.source));
+
+  const digestsByDay = new Map<string, number>();
+  let digestsTotal = 0;
+  for (const row of digestRows) {
+    if (!dateSet.has(row.day)) continue;
+    const count = toCount(row.count);
+    if (count === 0) continue;
+    digestsByDay.set(row.day, (digestsByDay.get(row.day) ?? 0) + count);
+    digestsTotal += count;
+  }
+  const digestCadence: DigestCadencePoint[] = window.dates.map((date) => ({
+    date,
+    count: digestsByDay.get(date) ?? 0,
+  }));
+
+  const bucketCounts = new Map<StalenessBucket, number>();
+  for (const bucket of STALENESS_BUCKETS) bucketCounts.set(bucket, 0);
+  for (const row of sourceRows) {
+    const bucket = stalenessBucket(row.lastSuccessAt, nowMs);
+    bucketCounts.set(bucket, (bucketCounts.get(bucket) ?? 0) + 1);
+  }
+  const staleness: StalenessBucketCount[] = STALENESS_BUCKETS.map((bucket) => ({
+    bucket,
+    count: bucketCounts.get(bucket) ?? 0,
+  }));
+
+  return {
+    days: window.days,
+    windowStart: window.dates[0] ?? "",
+    windowEnd: window.dates[window.dates.length - 1] ?? "",
+    daily,
+    sources,
+    digestCadence,
+    staleness,
+    itemsTotal,
+    digestsTotal,
+  };
+}
+
+interface TrendSyncJoinRow {
+  source: string;
+  last_success_at: string | null;
+  feed_title: string | null;
+  feed_url: string | null;
+  feed_enabled: number | null;
+}
+
+/** Resolves a source label and drops disabled feeds from staleness. */
+function toTrendSourceRow(row: TrendSyncJoinRow): TrendSourceRow | null {
+  if (row.feed_enabled === 0) return null;
+  const feedLabel = (row.feed_title ?? "").trim() || row.feed_url || null;
+  return {
+    source: row.source,
+    lastSuccessAt: row.last_success_at,
+    label: BUILT_IN_LABELS[row.source] ?? feedLabel,
+  };
+}
+
+export interface GetTrendsParams {
+  days?: number;
+}
+
+/**
+ * Bounded trend data: daily item counts by source, digest cadence, and current
+ * source staleness buckets. Only three small grouped reads, all window-bounded
+ * except the sync-state snapshot (one row per configured source).
+ */
+export async function getTrends(
+  db: D1Database,
+  { days }: GetTrendsParams = {},
+  nowMs: number = Date.now(),
+): Promise<TrendsDto> {
+  const window = buildTrendWindow(days ?? DEFAULT_TREND_DAYS, nowMs);
+
+  const [itemResult, digestResult, syncResult] = await Promise.all([
+    db
+      .prepare(
+        `SELECT substr(first_seen_at, 1, 10) AS day, source, COUNT(*) AS count
+         FROM items
+         WHERE first_seen_at >= ? AND first_seen_at < ?
+         GROUP BY day, source
+         ORDER BY day ASC`,
+      )
+      .bind(window.startIso, window.endIso)
+      .all<TrendItemDayRow>(),
+    db
+      .prepare(
+        `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count
+         FROM digests
+         WHERE created_at >= ? AND created_at < ?
+         GROUP BY day
+         ORDER BY day ASC`,
+      )
+      .bind(window.startIso, window.endIso)
+      .all<TrendDigestDayRow>(),
+    db
+      .prepare(
+        `SELECT sync_state.source AS source,
+                sync_state.last_success_at AS last_success_at,
+                feeds.title AS feed_title,
+                feeds.url AS feed_url,
+                feeds.enabled AS feed_enabled
+         FROM sync_state
+         LEFT JOIN feeds ON sync_state.source = 'feed:' || feeds.id`,
+      )
+      .all<TrendSyncJoinRow>(),
+  ]);
+
+  const sourceRows: TrendSourceRow[] = [];
+  for (const row of syncResult.results) {
+    const mapped = toTrendSourceRow(row);
+    if (mapped) sourceRows.push(mapped);
+  }
+
+  return assembleTrends({
+    window,
+    itemRows: itemResult.results,
+    digestRows: digestResult.results,
+    sourceRows,
+    nowMs,
+  });
 }

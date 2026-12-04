@@ -33,7 +33,11 @@ describe("publishRefreshes", () => {
   it("publishes one message per source", async () => {
     const { queue, sent } = fakeQueue();
     const result = await publishRefreshes(queue, ["github", "feed:3"], 42);
-    expect(result).toEqual({ published: 2, sources: ["github", "feed:3"] });
+    expect(result).toEqual({
+      published: 2,
+      sources: ["github", "feed:3"],
+      failedSources: [],
+    });
     expect(sent).toEqual([
       { version: 1, source: "github", runId: 42, weekly: false },
       { version: 1, source: "feed:3", runId: 42, weekly: false },
@@ -50,6 +54,7 @@ describe("publishRefreshes", () => {
     expect(result).toEqual({
       published: 2,
       sources: ["github", "hackernews"],
+      failedSources: ["feed:9"],
     });
     expect(sent).toHaveLength(2);
   });
