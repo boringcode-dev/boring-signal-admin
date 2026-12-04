@@ -29,6 +29,11 @@ interface AdminRow {
   email: string;
 }
 
+interface FeedRow {
+  id: number;
+  enabled: number;
+}
+
 function toSyncState(row: SyncStateRow): SyncState {
   return {
     source: row.source,
@@ -82,7 +87,7 @@ async function writeAlertState(
  * only after delivery so a failed send retries on the next tick.
  */
 export async function runAlerts(env: Env, nowMs: number): Promise<void> {
-  const [stateRows, adminRows, alertRows] = await Promise.all([
+  const [stateRows, adminRows, alertRows, feedRows] = await Promise.all([
     env.DB_SIGNAL.prepare(
       `SELECT source, last_attempt_at, last_success_at, last_error,
               last_error_kind, consecutive_failures, health_state, item_count
@@ -94,7 +99,16 @@ export async function runAlerts(env: Env, nowMs: number): Promise<void> {
     env.DB_ADMIN.prepare(
       `SELECT source, last_state, notified_at FROM source_alert_state`,
     ).all<AlertStateRow>(),
+    env.DB_SIGNAL.prepare(`SELECT id, enabled FROM feeds`).all<FeedRow>(),
   ]);
+
+  // A disabled feed is intentionally paused, so its stale sync_state must not
+  // page anyone. Built-in sources are always evaluated.
+  const enabledFeeds = new Set(
+    feedRows.results
+      .filter((feed) => feed.enabled === 1)
+      .map((feed) => `feed:${feed.id}`),
+  );
 
   const admins = [
     ...new Set(
@@ -114,6 +128,10 @@ export async function runAlerts(env: Env, nowMs: number): Promise<void> {
   }
 
   for (const row of stateRows.results) {
+    if (row.source.startsWith("feed:") && !enabledFeeds.has(row.source)) {
+      continue;
+    }
+
     const syncState = toSyncState(row);
     const health = deriveSourceHealth(syncState.source, syncState, nowMs);
     const stored = alertBySource.get(health.source);

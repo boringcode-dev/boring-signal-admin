@@ -78,8 +78,9 @@ The seed is idempotent (`ON CONFLICT(email) DO NOTHING`) and grants the
 ## Stalled-source alerts (cron Worker)
 
 `workers/alerts` is a standalone scheduled Worker deployed separately from
-Pages. It runs hourly, reads `sync_state` from `DB_SIGNAL`, derives health
-with the same SLOs as `functions/server/health.ts`, and emails every
+Pages. It runs hourly, reads `sync_state` and the enabled feeds from
+`DB_SIGNAL`, derives health with the same SLOs as
+`functions/server/health.ts`, and emails every
 `DB_ADMIN.user` row whose `role = 'admin'`. One incident sends one email at
 the healthy → unhealthy boundary; recovery sends one follow-up. Dedupe state
 lives in `source_alert_state` (DB_ADMIN), created by
