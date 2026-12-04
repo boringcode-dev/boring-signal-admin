@@ -180,6 +180,12 @@ describe("AUDIT_ACTIONS", () => {
       "feed.toggle",
       "feed.opml_import",
       "refresh",
+      "admin.invite",
+      "admin.role",
+      "admin.ban",
+      "admin.unban",
+      "admin.session_revoke",
+      "admin.session_revoke_all",
     ]);
   });
 });
