@@ -1,4 +1,3 @@
-import { Radio } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import {
@@ -84,9 +83,7 @@ export default function Login() {
     <main className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <Radio className="size-5" aria-hidden />
-          </span>
+          <img src="/favicon.svg" alt="" className="size-10" />
           <span className="text-base font-semibold tracking-tight">
             signal<span className="text-muted-foreground">. Admin</span>
           </span>

@@ -12,6 +12,7 @@ interface TurnstileApi {
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
       theme?: "auto" | "light" | "dark";
+      size?: "normal" | "compact" | "flexible";
     },
   ): string;
   remove(widgetId: string): void;
@@ -41,6 +42,7 @@ export function TurnstileWidget({
       if (cancelled || !container.current || !window.turnstile) return;
       widgetId.current = window.turnstile.render(container.current, {
         sitekey: siteKey,
+        size: "flexible",
         callback: onToken,
         "expired-callback": () => onToken(null),
         "error-callback": () => onToken(null),
@@ -74,5 +76,5 @@ export function TurnstileWidget({
     };
   }, [siteKey, onToken]);
 
-  return <div ref={container} />;
+  return <div ref={container} className="w-full" />;
 }
