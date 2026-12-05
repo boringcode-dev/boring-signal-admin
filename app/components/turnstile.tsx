@@ -1,7 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+// Turnstile's flexible layout has a 300px minimum; below that the widget
+// overflows its container and gets clipped.
+const FLEXIBLE_MIN_WIDTH = 300;
 
 interface TurnstileApi {
   render(
@@ -24,6 +28,8 @@ declare global {
   }
 }
 
+type WidgetSize = "flexible" | "compact";
+
 /** Renders the Turnstile widget and reports its token (or null) upward. */
 export function TurnstileWidget({
   siteKey,
@@ -32,22 +38,45 @@ export function TurnstileWidget({
   siteKey: string;
   onToken: (token: string | null) => void;
 }) {
+  const wrapper = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
+  const rendered = useRef(false);
+  const [size, setSize] = useState<WidgetSize | null>(null);
 
   useEffect(() => {
+    const element = wrapper.current;
+    if (!element) return;
+
+    const measure = () => {
+      const next: WidgetSize =
+        element.clientWidth >= FLEXIBLE_MIN_WIDTH ? "flexible" : "compact";
+      setSize((current) => (current === next ? current : next));
+    };
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (size === null) return;
     let cancelled = false;
 
     const render = () => {
       if (cancelled || !container.current || !window.turnstile) return;
       widgetId.current = window.turnstile.render(container.current, {
         sitekey: siteKey,
-        size: "flexible",
+        size,
         callback: onToken,
         "expired-callback": () => onToken(null),
         "error-callback": () => onToken(null),
       });
     };
+
+    if (rendered.current) onToken(null);
+    rendered.current = true;
 
     if (window.turnstile) {
       render();
@@ -74,7 +103,14 @@ export function TurnstileWidget({
         widgetId.current = null;
       }
     };
-  }, [siteKey, onToken]);
+  }, [siteKey, onToken, size]);
 
-  return <div ref={container} className="w-full" />;
+  return (
+    <div ref={wrapper} className="w-full">
+      <div
+        ref={container}
+        className={size === "compact" ? "mx-auto w-[150px]" : "w-full"}
+      />
+    </div>
+  );
 }
