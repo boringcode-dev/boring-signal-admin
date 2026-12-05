@@ -13,7 +13,7 @@ const loginSchema = z.object({
 });
 
 /**
- * Cloudflare's magic-link requests. The response is always the same generic
+ * Requests a one-time sign-in code. The response is always the same generic
  * success, whether or not the address belongs to a seeded admin, so the form
  * cannot be used to enumerate the allowlist.
  */
@@ -28,10 +28,13 @@ authRoutes.all("/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
 authRoutes.post("/login", async (c) => {
   const { email, turnstileToken } = await parseBody(c, loginSchema);
 
-  // Local development has no Turnstile keys; production fails closed.
-  const devBypass =
-    c.env.ENVIRONMENT === "development" && !c.env.TURNSTILE_SECRET_KEY;
-  if (!devBypass) {
+  // Local development and PR previews have no Turnstile keys; production
+  // fails closed.
+  const isPreview = (c.env.CF_PAGES_BRANCH ?? "").startsWith("pr-");
+  const bypassTurnstile =
+    (c.env.ENVIRONMENT === "development" || isPreview) &&
+    !c.env.TURNSTILE_SECRET_KEY;
+  if (!bypassTurnstile) {
     const valid = await verifyTurnstile(
       c.env.TURNSTILE_SECRET_KEY,
       turnstileToken ?? "",
@@ -52,8 +55,8 @@ authRoutes.post("/login", async (c) => {
       return c.json(genericOk, 200);
     }
 
-    await createAuth(c.env).api.signInMagicLink({
-      body: { email, callbackURL: "/" },
+    await createAuth(c.env).api.sendVerificationOTP({
+      body: { email, type: "sign-in" },
       headers: c.req.raw.headers,
     });
     await startCooldown(c.env.DB_ADMIN, email);
@@ -62,7 +65,7 @@ authRoutes.post("/login", async (c) => {
     // generic response, and the operator sees the real error in logs.
     console.error(
       JSON.stringify({
-        event: "magic_link_request_failed",
+        event: "login_code_request_failed",
         error: error instanceof Error ? error.message : String(error),
       }),
     );

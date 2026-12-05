@@ -1,5 +1,5 @@
 /**
- * Per-email magic-link cooldown. One send per address per 15 minutes bounds
+ * Per-email sign-in-code cooldown. One send per address per 15 minutes bounds
  * abuse even if Turnstile is bypassed. It lives in the admin D1 (a tiny
  * table) so the app needs no extra binding or permission beyond its own
  * database.
@@ -16,7 +16,7 @@ async function emailHash(email: string): Promise<string> {
     .join("");
 }
 
-/** True when a link was sent recently and another send must be suppressed. */
+/** True when a code was sent recently and another send must be suppressed. */
 export async function isCoolingDown(
   db: D1Database,
   email: string,

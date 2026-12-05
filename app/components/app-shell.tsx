@@ -1,4 +1,4 @@
-import { LogOut, Menu, Radio } from "lucide-react";
+import { LogOut, Menu } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 
@@ -83,9 +83,7 @@ export function AppShell({
 function Brand() {
   return (
     <Link to="/" className="flex items-center gap-2">
-      <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">
-        <Radio className="size-4" aria-hidden />
-      </span>
+      <img src="/favicon.svg" alt="" className="size-7" />
       <span className="text-sm font-semibold tracking-tight">
         signal<span className="text-muted-foreground">. Admin</span>
       </span>

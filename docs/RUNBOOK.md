@@ -48,11 +48,11 @@ npx wrangler pages secret put EMAIL_API_TOKEN --project-name boring-signal-admin
 Enable Email Sending for the `signal.boringcode.dev` zone and confirm the
 sender address. On the free plan **only verified destination addresses can
 receive mail**, so every admin's address must be verified in the dashboard
-before their first magic link works. If the operator list grows long, swap
-the `sendMagicLinkEmail` implementation in `functions/server/email.ts` for
+before their first sign-in code works. If the operator list grows long, swap
+the `sendOtpEmail` implementation in `functions/server/email.ts` for
 Resend; nothing else changes.
 
-With no `EMAIL_API_TOKEN`, local development logs the magic link to the
+With no `EMAIL_API_TOKEN`, local development logs the sign-in code to the
 worker console instead of sending. Production fails closed.
 
 ### Optional analytics (System page)
@@ -83,7 +83,7 @@ timestamp) if you want the build date shown as well.
 Pages project and mapped by a proxied CNAME to
 `boring-signal-admin.pages.dev` in the `boringcode.dev` zone. Keep
 `BETTER_AUTH_URL` in `wrangler.toml` equal to it: Better Auth builds
-magic-link URLs from that value, and the Turnstile widget is scoped to it.
+sign-in URLs from that value, and the Turnstile widget is scoped to it.
 
 ## Database
 
@@ -144,8 +144,27 @@ Repository variables:
 
 1. Verify the admin's email address in the Cloudflare Email Sending settings.
 2. Open `https://admin.signal.boringcode.dev/login`.
-3. Enter the address; the magic link arrives within a minute.
-4. The link is single-use and expires in 10 minutes.
+3. Enter the address; the sign-in code arrives within a minute.
+4. The code is single-use and expires in 10 minutes.
+
+## Preview deployments and sign-in
+
+Each PR deploys to `pr-<number>.boring-signal-admin.pages.dev`. Previews share
+the production D1 and `BETTER_AUTH_URL`, so the seeded admin exists there. To
+sign in on a preview:
+
+- **With email:** add `EMAIL_API_TOKEN` (and `TURNSTILE_SECRET_KEY`) to the
+  project's **Preview** environment variables in the Cloudflare dashboard, then
+  redeploy the preview. The recipient must still be a verified Email Sending
+  destination.
+- **Without email:** a `pr-*` preview with no `EMAIL_API_TOKEN` logs the code as
+  `{"event":"otp_dev_code",...}` and skips Turnstile when no secret is set. Read
+  the code from that deployment's Function logs (`wrangler pages deployment
+tail` or the dashboard).
+- The per-email 15-minute cooldown lives in the shared D1, so a recent
+  production or preview request suppresses another send for 15 minutes.
+- Previews do not register the service worker, and an existing preview worker
+  unregisters itself, so a stale cached shell cannot mask a new build.
 
 ## Adding an admin
 

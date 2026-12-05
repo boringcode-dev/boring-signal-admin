@@ -5,7 +5,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 const SERVER_LOG = process.env.E2E_SERVER_LOG ?? "/tmp/bsa-e2e-server.log";
 const SEEDED_EMAIL = process.env.ADMIN_SEED_EMAIL ?? "phatpham9@gmail.com";
 
-const DEV_LINK_MARKER = '{"event":"magic_link_dev_link"';
+const DEV_CODE_MARKER = '{"event":"otp_dev_code"';
 
 /** Byte length of the log, so a poll only reads lines written after this run. */
 async function logByteLength(): Promise<number> {
@@ -16,18 +16,18 @@ async function logByteLength(): Promise<number> {
   }
 }
 
-/** Extract the first dev magic link in `content`, tolerating a logger prefix. */
-function extractMagicLink(content: string): string | undefined {
+/** Extract the first dev sign-in code in `content`, tolerating a log prefix. */
+function extractOtp(content: string): string | undefined {
   for (const line of content.split(/\r?\n/)) {
-    const start = line.indexOf(DEV_LINK_MARKER);
+    const start = line.indexOf(DEV_CODE_MARKER);
     if (start === -1) continue;
     const end = line.lastIndexOf("}");
     if (end < start) continue;
     try {
       const parsed = JSON.parse(line.slice(start, end + 1)) as {
-        url?: unknown;
+        otp?: unknown;
       };
-      if (typeof parsed.url === "string") return parsed.url;
+      if (typeof parsed.otp === "string") return parsed.otp;
     } catch {
       // The line may still be mid-write; the next poll will see it whole.
     }
@@ -35,10 +35,7 @@ function extractMagicLink(content: string): string | undefined {
   return undefined;
 }
 
-async function waitForMagicLink(
-  offset: number,
-  timeoutMs = 30_000,
-): Promise<string> {
+async function waitForOtp(offset: number, timeoutMs = 30_000): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     let chunk = "";
@@ -48,12 +45,12 @@ async function waitForMagicLink(
     } catch {
       // The log file has not been created yet.
     }
-    const link = extractMagicLink(chunk);
-    if (link) return link;
+    const otp = extractOtp(chunk);
+    if (otp) return otp;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(
-    `no magic link appeared in ${SERVER_LOG} within ${timeoutMs}ms`,
+    `no sign-in code appeared in ${SERVER_LOG} within ${timeoutMs}ms`,
   );
 }
 
@@ -88,19 +85,19 @@ test("signs in with the seeded admin and renders the dashboard", async ({
   page,
 }) => {
   // Only read log lines written after this test starts: an earlier run may
-  // have captured its own magic link.
+  // have captured its own sign-in code.
   const logOffset = await logByteLength();
 
   await page.goto("/login");
   await page.getByLabel("Email").fill(SEEDED_EMAIL);
-  await page.getByRole("button", { name: "Send sign-in link" }).click();
+  await page.getByRole("button", { name: "Send sign-in code" }).click();
 
-  await expect(page.getByRole("status")).toContainText(
-    "a sign-in link is on its way",
-  );
+  const codeInput = page.getByLabel("Sign-in code");
+  await expect(codeInput).toBeVisible();
 
-  const magicLink = await waitForMagicLink(logOffset);
-  await page.goto(magicLink);
+  const otp = await waitForOtp(logOffset);
+  await codeInput.fill(otp);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Bindings } from "../functions/server/env";
-import { sendMagicLinkEmail } from "../functions/server/email";
+import { sendOtpEmail } from "../functions/server/email";
 
 function bindings(overrides: Partial<Bindings> = {}): Bindings {
   return {
@@ -12,21 +12,17 @@ function bindings(overrides: Partial<Bindings> = {}): Bindings {
   } as Bindings;
 }
 
-describe("sendMagicLinkEmail", () => {
+describe("sendOtpEmail", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("posts the link to the Email Sending REST API", async () => {
+  it("posts the code to the Email Sending REST API", async () => {
     const fetchMock = vi.fn(async () => Response.json({ success: true }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await sendMagicLinkEmail(
-      bindings(),
-      "admin@example.com",
-      "https://admin.example/api/auth/magic-link/verify?token=abc",
-    );
+    await sendOtpEmail(bindings(), "admin@example.com", "483920");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [
@@ -52,8 +48,8 @@ describe("sendMagicLinkEmail", () => {
     expect(body.to).toBe("admin@example.com");
     expect(body.from).toBe("signal@signal.boringcode.dev");
     expect(body.reply_to).toBe("hi@boringcode.dev");
-    expect(body.subject).toContain("sign-in link");
-    expect(body.text).toContain("token=abc");
+    expect(body.subject).toContain("sign-in code");
+    expect(body.text).toContain("483920");
     // The REST API rejects Reply-To in `headers` with email.invalid;
     // reply_to must stay a top-level field.
     expect(body.headers).toBeUndefined();
@@ -65,35 +61,59 @@ describe("sendMagicLinkEmail", () => {
       vi.fn(async () => new Response("denied", { status: 403 })),
     );
     await expect(
-      sendMagicLinkEmail(bindings(), "admin@example.com", "https://x/y"),
+      sendOtpEmail(bindings(), "admin@example.com", "483920"),
     ).rejects.toThrow(/403/);
   });
 
-  it("logs the link locally instead of calling the API", async () => {
+  it("logs the code locally instead of calling the API", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    await sendMagicLinkEmail(
+    await sendOtpEmail(
       bindings({ EMAIL_API_TOKEN: undefined, ENVIRONMENT: "development" }),
       "admin@example.com",
-      "https://x/y",
+      "483920",
     );
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledTimes(1);
     expect(JSON.parse(info.mock.calls[0]?.[0] as string)).toMatchObject({
-      event: "magic_link_dev_link",
+      event: "otp_dev_code",
       email: "admin@example.com",
+      otp: "483920",
+    });
+  });
+
+  it("logs the code on a PR preview instead of calling the API", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendOtpEmail(
+      bindings({
+        EMAIL_API_TOKEN: undefined,
+        ENVIRONMENT: undefined,
+        CF_PAGES_BRANCH: "pr-33",
+      }),
+      "admin@example.com",
+      "483920",
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(info.mock.calls[0]?.[0] as string)).toMatchObject({
+      event: "otp_dev_code",
+      email: "admin@example.com",
+      otp: "483920",
     });
   });
 
   it("refuses to silently drop the mail in production", async () => {
     await expect(
-      sendMagicLinkEmail(
+      sendOtpEmail(
         bindings({ EMAIL_API_TOKEN: undefined }),
         "admin@example.com",
-        "https://x/y",
+        "483920",
       ),
     ).rejects.toThrow(/EMAIL_API_TOKEN is not configured/);
   });

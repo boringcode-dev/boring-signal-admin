@@ -1,8 +1,8 @@
 import { betterAuth } from "better-auth";
-import { admin, magicLink } from "better-auth/plugins";
+import { admin, emailOTP } from "better-auth/plugins";
 
 import type { Bindings } from "./env";
-import { sendMagicLinkEmail } from "./email";
+import { sendOtpEmail } from "./email";
 
 /**
  * Better Auth instance for one request. Workers cannot share a module-level
@@ -29,7 +29,7 @@ export function createAuth(env: Bindings) {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
     },
-    // IP rate limits are per path: the magic-link endpoints stay tight (the
+    // IP rate limits are per path: the sign-in endpoints stay tight (the
     // login route also sits behind Turnstile and a per-email cooldown), while
     // session reads get headroom so the SPA's refetches never 429.
     rateLimit: {
@@ -37,8 +37,8 @@ export function createAuth(env: Bindings) {
       window: 60,
       max: 100,
       customRules: {
-        "/sign-in/magic-link": { window: 60, max: 5 },
-        "/magic-link/verify": { window: 60, max: 10 },
+        "/email-otp/send-verification-otp": { window: 60, max: 5 },
+        "/sign-in/email-otp": { window: 60, max: 10 },
       },
     },
     plugins: [
@@ -46,12 +46,16 @@ export function createAuth(env: Bindings) {
         defaultRole: "user",
         adminRoles: ["admin"],
       }),
-      magicLink({
+      emailOTP({
         expiresIn: 600,
+        otpLength: 6,
         disableSignUp: true,
-        storeToken: "hashed",
-        sendMagicLink: async ({ email, url }) => {
-          await sendMagicLinkEmail(env, email, url);
+        storeOTP: "hashed",
+        rateLimit: { window: 60, max: 10 },
+        sendVerificationOTP: async ({ email, otp, type }) => {
+          if (type === "sign-in") {
+            await sendOtpEmail(env, email, otp);
+          }
         },
       }),
     ],

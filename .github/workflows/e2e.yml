@@ -59,7 +59,7 @@ jobs:
           EOF
 
       # No webServer in playwright.config.ts: the test reads this log to
-      # recover the development magic link.
+      # recover the development one-time code.
       - name: Start the preview server
         run: |
           npx wrangler pages dev build/client --port 8788 > /tmp/bsa-e2e-server.log 2>&1 &

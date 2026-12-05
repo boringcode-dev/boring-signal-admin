@@ -1,4 +1,3 @@
-import { Radio } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import {
@@ -13,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TurnstileWidget } from "@/components/turnstile";
 import { apiFetch } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as
   string | undefined;
@@ -26,9 +26,11 @@ export default function Login() {
   const [token, setToken] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onRequestCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setSending(true);
@@ -42,19 +44,46 @@ export default function Login() {
       });
       setSent(true);
     } catch {
-      setError("Could not send the link. Try again in a moment.");
+      setError("Could not send the code. Try again in a moment.");
     } finally {
       setSending(false);
     }
+  }
+
+  async function onVerifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setVerifying(true);
+    try {
+      const { error: signInError } = await authClient.signIn.emailOtp({
+        email,
+        otp: code,
+      });
+      if (signInError) {
+        setError("That code is invalid or has expired. Request a new one.");
+        return;
+      }
+      // A full navigation makes the new session cookie the app's first read.
+      window.location.assign("/");
+    } catch {
+      setError("Could not verify the code. Try again in a moment.");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  function reset() {
+    setSent(false);
+    setCode("");
+    setToken(null);
+    setError(null);
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <Radio className="size-5" aria-hidden />
-          </span>
+          <img src="/favicon.svg" alt="" className="size-10" />
           <span className="text-base font-semibold tracking-tight">
             signal<span className="text-muted-foreground">. Admin</span>
           </span>
@@ -62,21 +91,69 @@ export default function Login() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Sign in</CardTitle>
+            <CardTitle>{sent ? "Enter code" : "Sign in"}</CardTitle>
             <CardDescription>
-              Enter your admin email and we&apos;ll send a single-use sign-in
-              link.
+              {sent ? (
+                <>
+                  We sent a 6-digit code to{" "}
+                  <span className="font-medium text-foreground">{email}</span>.
+                  It expires in 10 minutes.
+                </>
+              ) : (
+                "Enter your admin email and we'll send a single-use sign-in code."
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent>
             {sent ? (
-              <p className="text-sm text-muted-foreground" role="status">
-                If that address belongs to an admin, a sign-in link is on its
-                way. The link expires in 10 minutes and works once.
-              </p>
+              <form onSubmit={onVerifyCode} className="space-y-4">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="code">Sign-in code</Label>
+                  <Input
+                    id="code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    value={code}
+                    onChange={(event) =>
+                      setCode(event.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="123456"
+                    className="text-center text-lg tracking-[0.3em]"
+                  />
+                </div>
+
+                {error ? (
+                  <p className="text-sm text-destructive" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={verifying || code.length !== 6}
+                >
+                  {verifying ? "Signing in…" : "Sign in"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    reset();
+                  }}
+                >
+                  Use a different email
+                </Button>
+              </form>
             ) : (
-              <form onSubmit={onSubmit} className="space-y-4">
-                <div className="space-y-2">
+              <form onSubmit={onRequestCode} className="space-y-4">
+                <div className="flex flex-col gap-2">
                   <Label htmlFor="email">Email</Label>
                   <Input
                     id="email"
@@ -103,7 +180,7 @@ export default function Login() {
                 ) : null}
 
                 <Button type="submit" className="w-full" disabled={sending}>
-                  {sending ? "Sending…" : "Send sign-in link"}
+                  {sending ? "Sending…" : "Send sign-in code"}
                 </Button>
               </form>
             )}
