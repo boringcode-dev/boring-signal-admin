@@ -4,36 +4,34 @@ const FROM = "signal@signal.boringcode.dev";
 const REPLY_TO = "hi@boringcode.dev";
 
 /**
- * Sends the magic link through Cloudflare Email Sending's REST API. Pages
- * Functions cannot bind `send_email`, so the transport uses an API token with
- * Email Sending permission. Swapping providers (e.g. Resend) means changing
- * this function only: auth logic does not see the transport.
+ * Sends the one-time sign-in code through Cloudflare Email Sending's REST API.
+ * Pages Functions cannot bind `send_email`, so the transport uses an API token
+ * with Email Sending permission. Swapping providers (e.g. Resend) means
+ * changing this function only: auth logic does not see the transport.
  *
  * Cloudflare's free plan only delivers to verified destination addresses, so
  * a new admin must be verified in the dashboard before their first login.
  */
-export async function sendMagicLinkEmail(
+export async function sendOtpEmail(
   env: Bindings,
   to: string,
-  url: string,
+  otp: string,
 ): Promise<void> {
   const text = [
-    "Sign in to Boring Signal Admin",
+    "Sign in to signal. Admin",
     "",
-    "Open this single-use link to finish signing in:",
-    url,
+    `Your sign-in code is ${otp}.`,
     "",
-    "The link expires in 10 minutes and works once.",
+    "Enter it in the app to finish signing in. The code expires in 10",
+    "minutes and works once.",
     "If you did not request it, ignore this email — nothing changes.",
   ].join("\n");
 
   if (!env.EMAIL_API_TOKEN) {
-    // Local development has no email credentials; the captured URL stands in
+    // Local development has no email credentials; the captured code stands in
     // for the inbox. Production always requires the token.
     if (env.ENVIRONMENT === "development") {
-      console.info(
-        JSON.stringify({ event: "magic_link_dev_link", email: to, url }),
-      );
+      console.info(JSON.stringify({ event: "otp_dev_code", email: to, otp }));
       return;
     }
     throw new Error("EMAIL_API_TOKEN is not configured");
@@ -51,7 +49,7 @@ export async function sendMagicLinkEmail(
         to,
         from: FROM,
         reply_to: REPLY_TO,
-        subject: "Your Boring Signal Admin sign-in link",
+        subject: "Your signal. Admin sign-in code",
         text,
       }),
     },

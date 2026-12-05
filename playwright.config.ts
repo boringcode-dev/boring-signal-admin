@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
  * E2E runs against a server started by the caller (the workflow, or a local
  * `npm run preview`). There is deliberately no `webServer` block: the workflow
  * redirects the server's stdout to a log file the test reads to recover the
- * development magic link.
+ * development one-time code.
  */
 export default defineConfig({
   testDir: "tests/e2e",

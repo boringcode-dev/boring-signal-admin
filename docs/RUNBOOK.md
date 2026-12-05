@@ -48,11 +48,11 @@ npx wrangler pages secret put EMAIL_API_TOKEN --project-name boring-signal-admin
 Enable Email Sending for the `signal.boringcode.dev` zone and confirm the
 sender address. On the free plan **only verified destination addresses can
 receive mail**, so every admin's address must be verified in the dashboard
-before their first magic link works. If the operator list grows long, swap
-the `sendMagicLinkEmail` implementation in `functions/server/email.ts` for
+before their first sign-in code works. If the operator list grows long, swap
+the `sendOtpEmail` implementation in `functions/server/email.ts` for
 Resend; nothing else changes.
 
-With no `EMAIL_API_TOKEN`, local development logs the magic link to the
+With no `EMAIL_API_TOKEN`, local development logs the sign-in code to the
 worker console instead of sending. Production fails closed.
 
 ### Optional analytics (System page)

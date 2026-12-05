@@ -172,6 +172,12 @@ The email itself stays minimal: plain text, the magic link only, no HTML/trackin
 
 ## 6. Auth design — passwordless magic link, no registration
 
+> **Implementation note (2026-12-05):** shipped as a one-time code, not a link.
+> The admin is installable as an app; an emailed link opens in the browser (and
+> on iOS a home-screen app has storage isolated from Safari), so the email
+> carries a 6-digit code the app verifies through Better Auth's `emailOTP`
+> plugin. The rest of this section describes the original link design.
+
 ### 6.1 Flow
 
 ```mermaid

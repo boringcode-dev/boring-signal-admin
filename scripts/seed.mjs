@@ -1,4 +1,4 @@
-// Idempotent admin seed. The magic-link flow has no registration path, so a
+// Idempotent admin seed. The sign-in flow has no registration path, so a
 // user row appears only when the operator seeds one. Re-running is safe: the
 // insert is skipped when the email already exists.
 //

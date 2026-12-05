@@ -11,7 +11,7 @@ Web-based admin for [Boring Signal](https://github.com/boringcode-dev/boring-sig
 - **Platform**: Cloudflare Pages + Pages Functions + D1 (two databases)
 - **Frontend**: React 19 + React Router 8 (SPA mode) + Vite + TypeScript
 - **API**: Hono
-- **Auth**: Better Auth magic link, no registration, seeded admin
+- **Auth**: Better Auth one-time code, no registration, seeded admin
 - **Email**: Cloudflare Email Sending
 - **UI**: Tailwind CSS v4 + shadcn-style source components + TanStack Query
 
@@ -37,8 +37,17 @@ which runs the Pages Function and bindings locally.
 Locally, `ENVIRONMENT=development` in `.dev.vars` skips Turnstile when no
 secret is set. Production always verifies Turnstile and fails closed.
 
-Captured emails from local runs are written under
-`.wrangler/tmp/email/` so the magic link can be followed without a mail client.
+In development the sign-in code is logged to the server output instead of being
+emailed — look for `"event":"otp_dev_code"` — so the flow can be completed
+without a mail client.
+
+## Install as an app
+
+The admin ships a web app manifest and a minimal service worker, so it installs
+as a standalone app with the same icon as signal. Sign-in uses a one-time code
+rather than an emailed link because a link would open in the browser, and on iOS
+a home-screen app has storage isolated from Safari. Entering the code inside the
+installed app works on every platform.
 
 ## Scripts
 
@@ -65,7 +74,7 @@ route chunks grow.
 ## Security notes
 
 - Session cookies are httpOnly, `SameSite=Lax`, and `Secure` over HTTPS.
-- Magic-link tokens are single-use, hashed at rest, and expire in 10 minutes.
+- Sign-in codes are single-use, hashed at rest, and expire in 10 minutes.
 - Login responses are identical for known and unknown addresses.
 - Turnstile, a per-email 15-minute cooldown, and Better Auth's per-path IP
   limits bound abuse.

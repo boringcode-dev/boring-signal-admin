@@ -10,9 +10,9 @@ hardening are merged to `main`.
 - Vite + React Router 8 SPA mode, strict TypeScript, ESLint + Prettier.
 - Tailwind v4, shadcn-style primitives, TanStack Query, app shell, login page.
 - Hono `/api/*` with a session + `admin` role gate.
-- Better Auth magic link on the admin D1: single-use hashed tokens, 10-minute
-  expiry, `disableSignUp`, admin plugin.
-- Cloudflare Email Sending transport behind `sendMagicLink`.
+- Better Auth one-time code on the admin D1: single-use codes hashed at rest,
+  10-minute expiry, `disableSignUp`, admin plugin.
+- Cloudflare Email Sending transport behind `sendOtpEmail`.
 - Turnstile + per-email 15-minute cooldown + per-path IP rate limits.
 - Idempotent `ADMIN_SEED_EMAIL` seed; Drizzle schema for the auth tables.
 - CI (lint, format, typecheck, test, local migrations, build with CSP hashing
