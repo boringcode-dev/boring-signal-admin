@@ -224,7 +224,9 @@ export async function listSources(
 ): Promise<SourceHealthDto[]> {
   const [feeds, states] = await Promise.all([
     db
-      .prepare(`SELECT id, url, title, enabled FROM feeds ORDER BY id ASC`)
+      .prepare(
+        `SELECT id, url, title, enabled FROM feeds ORDER BY sort_order ASC, id ASC`,
+      )
       .all<FeedRow>(),
     db
       .prepare(

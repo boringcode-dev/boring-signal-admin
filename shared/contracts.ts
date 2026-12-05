@@ -96,6 +96,13 @@ export const updateFeedSchema = z
     { message: "provide at least one of enabled, title, or url" },
   );
 
+export const feedMoveDirectionSchema = z.enum(["up", "down"]);
+
+/** Moves one feed one position in the configured display order. */
+export const moveFeedSchema = z.object({
+  direction: feedMoveDirectionSchema,
+});
+
 export const bulkFeedActionSchema = z.enum(["enable", "pause", "delete"]);
 
 /**
@@ -122,6 +129,8 @@ export type OpmlImportInput = z.infer<typeof opmlImportSchema>;
 export type ToggleFeedInput = z.infer<typeof toggleFeedSchema>;
 export type TestFeedInput = z.infer<typeof testFeedSchema>;
 export type UpdateFeedInput = z.infer<typeof updateFeedSchema>;
+export type FeedMoveDirection = z.infer<typeof feedMoveDirectionSchema>;
+export type MoveFeedInput = z.infer<typeof moveFeedSchema>;
 export type BulkFeedInput = z.infer<typeof bulkFeedSchema>;
 export type BulkFeedAction = z.infer<typeof bulkFeedActionSchema>;
 export type RefreshRequest = z.infer<typeof refreshRequestSchema>;

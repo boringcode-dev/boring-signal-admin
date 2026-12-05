@@ -13,6 +13,8 @@ export interface FeedDto {
   lastFetchedAt: string | null;
   /** Latest refresh failure, truncated by boring-signal. */
   lastError: string | null;
+  /** Display position among custom feeds; lower comes first. */
+  sortOrder: number;
 }
 
 export interface FeedListResponse {

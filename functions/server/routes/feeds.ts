@@ -8,6 +8,7 @@ import {
   addFeedSchema,
   bulkFeedSchema,
   MAX_FEEDS_PER_INSTANCE,
+  moveFeedSchema,
   opmlImportSchema,
   testFeedSchema,
   updateFeedSchema,
@@ -28,6 +29,7 @@ import {
   getFeed,
   importOpmlEntries,
   listFeeds,
+  moveFeed,
   removeFeedGuarded,
   updateFeed,
   type FeedUpdate,
@@ -205,6 +207,41 @@ feedsRoutes.patch("/feeds/:id", async (c) => {
     after: outcome.feed,
   });
   return c.json(outcome.feed);
+});
+
+feedsRoutes.post("/feeds/:id/move", async (c) => {
+  const id = parseFeedId(c.req.param("id"));
+  if (id === null) {
+    return problemResponse(
+      c,
+      400,
+      "Bad Request",
+      "feed id must be a positive integer",
+    );
+  }
+
+  const { direction } = await parseBody(c, moveFeedSchema);
+  const outcome = await moveFeed(c.env.DB_SIGNAL, id, direction);
+  if (outcome.kind === "missing") {
+    return problemResponse(c, 404, "Not Found", "feed not found");
+  }
+
+  const feeds = outcome.feeds;
+  if (outcome.kind === "moved") {
+    await recordAudit(c.env.DB_ADMIN, {
+      ...auditActor(c),
+      action: "feed.reorder",
+      target: `feed:${id}`,
+      after: { order: feeds.map((feed) => feed.id) },
+    });
+  }
+
+  const body: FeedListResponse = {
+    feeds,
+    cap: MAX_FEEDS_PER_INSTANCE,
+    remaining: Math.max(0, MAX_FEEDS_PER_INSTANCE - feeds.length),
+  };
+  return c.json(body);
 });
 
 feedsRoutes.post("/feeds/test", async (c) => {

@@ -31,6 +31,9 @@ hardening are merged to `main`.
   URL, lock-guarded removal (`feed:<id>`), one `DB.batch` per mutation.
 - `functions/server/queue.ts` — producer-only `REFRESH_QUEUE` publisher.
 - `functions/server/routes/feeds.ts` — list/add/remove/toggle/OPML/refresh.
+- Custom feed display order: `feeds.sort_order` (a column owned by
+  boring-signal's D1 migration), up/down controls on the Feeds screen, and a
+  `feed.reorder` audit entry.
 - Contract tests mirroring boring-signal's `feedsAdmin.spec.ts` and
   `refreshQueue.spec.ts`.
 
@@ -58,7 +61,7 @@ Worker is deployed separately from the Pages project.
   deploys `pr-<number>.boring-signal-admin.pages.dev` on every PR and upserts a
   single preview comment (PR #27).
 - **Playwright login E2E** — `.github/workflows/e2e.yml` drives the real
-  magic-link flow against a local `wrangler pages dev` server (PR #29).
+  sign-in flow against a local `wrangler pages dev` server (PR #29).
 - **Lighthouse smoke** — `.github/workflows/lighthouse.yml` audits the built SPA
   with `@lhci/cli` (PR #28).
 - **boring-signal's public feed endpoints** — removed in that repository.

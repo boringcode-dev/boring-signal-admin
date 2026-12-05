@@ -85,7 +85,7 @@ function Brand() {
     <Link to="/" className="flex items-center gap-2">
       <img src="/favicon.svg" alt="" className="size-7" />
       <span className="text-sm font-semibold tracking-tight">
-        signal<span className="text-muted-foreground">.admin</span>
+        signal<span className="text-muted-foreground">. Admin</span>
       </span>
     </Link>
   );

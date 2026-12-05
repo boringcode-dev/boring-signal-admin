@@ -83,7 +83,7 @@ timestamp) if you want the build date shown as well.
 Pages project and mapped by a proxied CNAME to
 `boring-signal-admin.pages.dev` in the `boringcode.dev` zone. Keep
 `BETTER_AUTH_URL` in `wrangler.toml` equal to it: Better Auth builds
-magic-link URLs from that value, and the Turnstile widget is scoped to it.
+sign-in URLs from that value, and the Turnstile widget is scoped to it.
 
 ## Database
 
@@ -144,8 +144,8 @@ Repository variables:
 
 1. Verify the admin's email address in the Cloudflare Email Sending settings.
 2. Open `https://admin.signal.boringcode.dev/login`.
-3. Enter the address; the magic link arrives within a minute.
-4. The link is single-use and expires in 10 minutes.
+3. Enter the address; the sign-in code arrives within a minute.
+4. The code is single-use and expires in 10 minutes.
 
 ## Adding an admin
 

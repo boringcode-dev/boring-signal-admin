@@ -85,7 +85,7 @@ function DigestBodyView({ body }: { body: unknown }) {
 }
 
 export function meta() {
-  return [{ title: "Digests · Boring Signal Admin" }];
+  return [{ title: "Digests · signal. Admin" }];
 }
 
 export default function Digests() {

@@ -1,7 +1,7 @@
 {
   "name": "boring-signal-admin",
   "private": true,
-  "description": "Web-based admin for Boring Signal \u2014 a Cloudflare-native feed reader.",
+  "description": "Web-based admin for signal. \u2014 a Cloudflare-native feed reader.",
   "license": "MIT",
   "homepage": "https://admin.signal.boringcode.dev",
   "repository": {

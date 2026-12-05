@@ -1,6 +1,6 @@
-# boring-signal-admin
+# signal. Admin
 
-Web-based admin for [Boring Signal](https://github.com/boringcode-dev/boring-signal) — a Cloudflare-native feed reader for engineering and research signals.
+Web-based admin for [signal.](https://github.com/boringcode-dev/boring-signal) — a Cloudflare-native feed reader for engineering and research signals.
 
 ## Status
 

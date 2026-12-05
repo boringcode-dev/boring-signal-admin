@@ -33,6 +33,7 @@ const ACTION_LABELS: Record<string, string> = {
   "feed.add": "Feed added",
   "feed.update": "Feed updated",
   "feed.toggle": "Feed toggled",
+  "feed.reorder": "Feeds reordered",
   "feed.pause": "Feed paused",
   "feed.enable": "Feed enabled",
   "feed.remove": "Feed removed",
@@ -52,7 +53,7 @@ function actionLabel(action: string): string {
 }
 
 export function meta() {
-  return [{ title: "Activity · Boring Signal Admin" }];
+  return [{ title: "Activity · signal. Admin" }];
 }
 
 export default function Activity() {

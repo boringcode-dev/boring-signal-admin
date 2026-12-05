@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   FlaskConical,
   Loader2,
@@ -16,7 +18,11 @@ import {
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { MAX_FEEDS_PER_INSTANCE, type BulkFeedAction } from "@shared/contracts";
+import {
+  MAX_FEEDS_PER_INSTANCE,
+  type BulkFeedAction,
+  type FeedMoveDirection,
+} from "@shared/contracts";
 import type {
   AddFeedResponse,
   BulkFeedResponse,
@@ -55,7 +61,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function meta() {
-  return [{ title: "Feeds · Boring Signal Admin" }];
+  return [{ title: "Feeds · signal. Admin" }];
 }
 
 export default function Feeds() {
@@ -215,6 +221,19 @@ export default function Feeds() {
       toast.error(errorMessage(error, "Could not update the feed.")),
   });
 
+  const moveFeed = useMutation({
+    mutationFn: (move: { id: number; direction: FeedMoveDirection }) =>
+      apiFetch<FeedListResponse>(`/feeds/${move.id}/move`, {
+        method: "POST",
+        body: JSON.stringify({ direction: move.direction }),
+      }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["feeds"], result);
+    },
+    onError: (error) =>
+      toast.error(errorMessage(error, "Could not reorder the feed.")),
+  });
+
   const deleteFeed = useMutation({
     mutationFn: (id: number) =>
       apiFetch<void>(`/feeds/${id}`, { method: "DELETE" }),
@@ -285,7 +304,7 @@ export default function Feeds() {
     <div className="space-y-6">
       <PageHeader
         title="Feeds"
-        description="Add, pause, and remove the sources boring-signal refreshes."
+        description="Add, reorder, pause, and remove the sources boring-signal refreshes."
         actions={
           <>
             <Badge variant={atCap ? "warning" : "secondary"}>
@@ -403,14 +422,26 @@ export default function Feeds() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {feeds.map((feed) => (
+                  {feeds.map((feed, index) => (
                     <FeedRow
                       key={feed.id}
                       feed={feed}
                       selected={selected.has(feed.id)}
                       confirming={confirmingId === feed.id}
-                      busy={toggleFeed.isPending || deleteFeed.isPending}
+                      busy={
+                        toggleFeed.isPending ||
+                        deleteFeed.isPending ||
+                        moveFeed.isPending
+                      }
                       saving={editFeed.isPending}
+                      canMoveUp={index > 0}
+                      canMoveDown={index < feeds.length - 1}
+                      onMoveUp={() =>
+                        moveFeed.mutate({ id: feed.id, direction: "up" })
+                      }
+                      onMoveDown={() =>
+                        moveFeed.mutate({ id: feed.id, direction: "down" })
+                      }
                       onSelect={() => toggleSelected(feed.id)}
                       onToggle={() => toggleFeed.mutate(feed)}
                       onConfirm={() => setConfirmingId(feed.id)}
@@ -608,6 +639,10 @@ function FeedRow({
   confirming,
   busy,
   saving,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   onSelect,
   onToggle,
   onConfirm,
@@ -620,6 +655,10 @@ function FeedRow({
   confirming: boolean;
   busy: boolean;
   saving: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   onSelect: () => void;
   onToggle: () => void;
   onConfirm: () => void;
@@ -751,6 +790,28 @@ function FeedRow({
             </>
           ) : (
             <>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                onClick={onMoveUp}
+                disabled={busy || !canMoveUp}
+                aria-label={`Move ${feed.title} up`}
+                title="Move up"
+              >
+                <ChevronUp className="size-4" aria-hidden />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                onClick={onMoveDown}
+                disabled={busy || !canMoveDown}
+                aria-label={`Move ${feed.title} down`}
+                title="Move down"
+              >
+                <ChevronDown className="size-4" aria-hidden />
+              </Button>
               <Button
                 size="icon"
                 variant="ghost"

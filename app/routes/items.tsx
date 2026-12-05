@@ -43,7 +43,7 @@ interface FilterDraft {
 }
 
 export function meta() {
-  return [{ title: "Items · Boring Signal Admin" }];
+  return [{ title: "Items · signal. Admin" }];
 }
 
 /** Unknown or missing sort values fall back to the default browse order. */
