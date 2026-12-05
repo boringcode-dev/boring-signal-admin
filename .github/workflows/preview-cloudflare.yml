@@ -1,9 +1,10 @@
 # Preview deployments for pull requests.
 #
 # Each PR is deployed to its own Cloudflare Pages preview branch (pr-<number>).
-# NOTE: the preview shares the production D1 bindings and BETTER_AUTH_URL, so it
-# is intended for UI review only. Magic-link emails generated on a preview still
-# point at the production origin. No migrations or seeding run here.
+# NOTE: previews share the production D1 bindings and BETTER_AUTH_URL. Sign-in
+# uses the one-time-code flow; without an EMAIL_API_TOKEN in the Preview
+# environment the code is logged instead of emailed. No migrations or seeding
+# run here.
 name: Preview (Cloudflare Pages)
 
 on:

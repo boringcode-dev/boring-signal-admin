@@ -85,6 +85,29 @@ describe("sendOtpEmail", () => {
     });
   });
 
+  it("logs the code on a PR preview instead of calling the API", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendOtpEmail(
+      bindings({
+        EMAIL_API_TOKEN: undefined,
+        ENVIRONMENT: undefined,
+        CF_PAGES_BRANCH: "pr-33",
+      }),
+      "admin@example.com",
+      "483920",
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(info.mock.calls[0]?.[0] as string)).toMatchObject({
+      event: "otp_dev_code",
+      email: "admin@example.com",
+      otp: "483920",
+    });
+  });
+
   it("refuses to silently drop the mail in production", async () => {
     await expect(
       sendOtpEmail(

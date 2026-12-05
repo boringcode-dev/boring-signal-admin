@@ -107,7 +107,7 @@ export default function Login() {
           <CardContent>
             {sent ? (
               <form onSubmit={onVerifyCode} className="space-y-4">
-                <div className="space-y-2">
+                <div className="flex flex-col gap-2">
                   <Label htmlFor="code">Sign-in code</Label>
                   <Input
                     id="code"
@@ -143,14 +143,17 @@ export default function Login() {
                   type="button"
                   variant="ghost"
                   className="w-full"
-                  onClick={reset}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    reset();
+                  }}
                 >
                   Use a different email
                 </Button>
               </form>
             ) : (
               <form onSubmit={onRequestCode} className="space-y-4">
-                <div className="space-y-2">
+                <div className="flex flex-col gap-2">
                   <Label htmlFor="email">Email</Label>
                   <Input
                     id="email"

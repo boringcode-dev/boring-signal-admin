@@ -28,10 +28,13 @@ authRoutes.all("/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
 authRoutes.post("/login", async (c) => {
   const { email, turnstileToken } = await parseBody(c, loginSchema);
 
-  // Local development has no Turnstile keys; production fails closed.
-  const devBypass =
-    c.env.ENVIRONMENT === "development" && !c.env.TURNSTILE_SECRET_KEY;
-  if (!devBypass) {
+  // Local development and PR previews have no Turnstile keys; production
+  // fails closed.
+  const isPreview = (c.env.CF_PAGES_BRANCH ?? "").startsWith("pr-");
+  const bypassTurnstile =
+    (c.env.ENVIRONMENT === "development" || isPreview) &&
+    !c.env.TURNSTILE_SECRET_KEY;
+  if (!bypassTurnstile) {
     const valid = await verifyTurnstile(
       c.env.TURNSTILE_SECRET_KEY,
       turnstileToken ?? "",

@@ -147,6 +147,25 @@ Repository variables:
 3. Enter the address; the sign-in code arrives within a minute.
 4. The code is single-use and expires in 10 minutes.
 
+## Preview deployments and sign-in
+
+Each PR deploys to `pr-<number>.boring-signal-admin.pages.dev`. Previews share
+the production D1 and `BETTER_AUTH_URL`, so the seeded admin exists there. To
+sign in on a preview:
+
+- **With email:** add `EMAIL_API_TOKEN` (and `TURNSTILE_SECRET_KEY`) to the
+  project's **Preview** environment variables in the Cloudflare dashboard, then
+  redeploy the preview. The recipient must still be a verified Email Sending
+  destination.
+- **Without email:** a `pr-*` preview with no `EMAIL_API_TOKEN` logs the code as
+  `{"event":"otp_dev_code",...}` and skips Turnstile when no secret is set. Read
+  the code from that deployment's Function logs (`wrangler pages deployment
+tail` or the dashboard).
+- The per-email 15-minute cooldown lives in the shared D1, so a recent
+  production or preview request suppresses another send for 15 minutes.
+- Previews do not register the service worker, and an existing preview worker
+  unregisters itself, so a stale cached shell cannot mask a new build.
+
 ## Adding an admin
 
 1. Verify the new address with Email Sending.

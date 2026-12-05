@@ -28,9 +28,11 @@ export async function sendOtpEmail(
   ].join("\n");
 
   if (!env.EMAIL_API_TOKEN) {
-    // Local development has no email credentials; the captured code stands in
-    // for the inbox. Production always requires the token.
-    if (env.ENVIRONMENT === "development") {
+    // Local development and PR previews have no email credentials; the
+    // captured code stands in for the inbox. Production always requires the
+    // token.
+    const isPreview = (env.CF_PAGES_BRANCH ?? "").startsWith("pr-");
+    if (env.ENVIRONMENT === "development" || isPreview) {
       console.info(JSON.stringify({ event: "otp_dev_code", email: to, otp }));
       return;
     }
