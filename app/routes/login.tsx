@@ -18,7 +18,7 @@ const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as
   string | undefined;
 
 export function meta() {
-  return [{ title: "Sign in · Boring Signal Admin" }];
+  return [{ title: "Sign in · signal. Admin" }];
 }
 
 export default function Login() {
@@ -56,7 +56,7 @@ export default function Login() {
             <Radio className="size-5" aria-hidden />
           </span>
           <span className="text-base font-semibold tracking-tight">
-            signal<span className="text-muted-foreground">.admin</span>
+            signal<span className="text-muted-foreground">. Admin</span>
           </span>
         </div>
 

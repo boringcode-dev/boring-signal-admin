@@ -4,9 +4,11 @@ import {
   addFeedEntry,
   bulkRemoveFeeds,
   bulkSetEnabled,
+  feedOrderStatements,
   feedRemovalStatements,
   feedUpdateStatement,
   importOpmlEntries,
+  planFeedMove,
   removeFeedGuarded,
   type FeedEntry,
   type FeedLockStore,
@@ -32,6 +34,7 @@ class FakeStore implements FeedLockStore {
       enabled: true,
       lastFetchedAt: null,
       lastError: null,
+      sortOrder: this.feeds.length,
     };
     this.feeds.push(feed);
     return feed;
@@ -328,6 +331,49 @@ describe("feedUpdateStatement", () => {
 
   it("rejects an empty update", () => {
     expect(() => feedUpdateStatement(1, {})).toThrow(/at least one field/);
+  });
+});
+
+describe("planFeedMove", () => {
+  const feeds = [{ id: 1 }, { id: 2 }, { id: 3 }];
+
+  it("swaps with the previous row when moving up", () => {
+    expect(planFeedMove(feeds, 2, "up")).toEqual({
+      ids: [2, 1, 3],
+      moved: true,
+    });
+  });
+
+  it("swaps with the next row when moving down", () => {
+    expect(planFeedMove(feeds, 2, "down")).toEqual({
+      ids: [1, 3, 2],
+      moved: true,
+    });
+  });
+
+  it("reports a boundary move as unchanged", () => {
+    expect(planFeedMove(feeds, 1, "up")).toEqual({
+      ids: [1, 2, 3],
+      moved: false,
+    });
+    expect(planFeedMove(feeds, 3, "down")).toEqual({
+      ids: [1, 2, 3],
+      moved: false,
+    });
+  });
+
+  it("returns null for an unknown id", () => {
+    expect(planFeedMove(feeds, 9, "up")).toBeNull();
+  });
+});
+
+describe("feedOrderStatements", () => {
+  it("rewrites each id to its index, one statement per row", () => {
+    expect(feedOrderStatements([7, 3, 5])).toEqual([
+      { sql: "UPDATE feeds SET sort_order = ? WHERE id = ?", params: [0, 7] },
+      { sql: "UPDATE feeds SET sort_order = ? WHERE id = ?", params: [1, 3] },
+      { sql: "UPDATE feeds SET sort_order = ? WHERE id = ?", params: [2, 5] },
+    ]);
   });
 });
 

@@ -12,7 +12,7 @@ import { sendMagicLinkEmail } from "./email";
  */
 export function createAuth(env: Bindings) {
   return betterAuth({
-    appName: "Boring Signal Admin",
+    appName: "signal. Admin",
     database: env.DB_ADMIN,
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,

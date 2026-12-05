@@ -46,7 +46,7 @@ function formatNumber(value: number): string {
 }
 
 export function meta() {
-  return [{ title: "System · Boring Signal Admin" }];
+  return [{ title: "System · signal. Admin" }];
 }
 
 export default function System() {

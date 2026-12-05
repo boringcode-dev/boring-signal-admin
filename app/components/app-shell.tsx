@@ -87,7 +87,7 @@ function Brand() {
         <Radio className="size-4" aria-hidden />
       </span>
       <span className="text-sm font-semibold tracking-tight">
-        signal<span className="text-muted-foreground">.admin</span>
+        signal<span className="text-muted-foreground">. Admin</span>
       </span>
     </Link>
   );

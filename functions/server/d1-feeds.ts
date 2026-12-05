@@ -4,14 +4,20 @@
 // removal behaviors run against a fake in tests; the D1 functions implement
 // that store and are the only code that touches SQL.
 
-import { MAX_FEEDS_PER_INSTANCE } from "@shared/contracts";
+import {
+  MAX_FEEDS_PER_INSTANCE,
+  type FeedMoveDirection,
+} from "@shared/contracts";
 import type { BulkFeedResult, FeedDto } from "@shared/feeds";
 
 import type { OpmlFeed } from "./opml";
 import { feedSiteUrlFromUrl } from "./url";
 
+// `sort_order` is the cross-repo ordering column: the admin writes it here and
+// boring-signal reads it to order custom feeds. It lives in boring-signal's D1,
+// so that repository owns the migration that adds it.
 const FEED_COLUMNS =
-  "id, url, title, site_url, enabled, last_fetched_at, last_error";
+  "id, url, title, site_url, enabled, last_fetched_at, last_error, sort_order";
 
 /** Columns read for a feed row, in the order the SELECT names them. */
 export const FEED_SELECT_COLUMNS = FEED_COLUMNS;
@@ -24,6 +30,7 @@ interface FeedRow {
   enabled: number;
   last_fetched_at: string | null;
   last_error: string | null;
+  sort_order: number;
 }
 
 export interface FeedEntry {
@@ -110,12 +117,15 @@ export function rowToFeedDto(row: FeedRow): FeedDto {
     enabled: row.enabled !== 0,
     lastFetchedAt: row.last_fetched_at ?? null,
     lastError: row.last_error ?? null,
+    sortOrder: row.sort_order,
   };
 }
 
 export async function listFeeds(db: D1Database): Promise<FeedDto[]> {
   const { results } = await db
-    .prepare(`SELECT ${FEED_COLUMNS} FROM feeds ORDER BY id ASC`)
+    .prepare(
+      `SELECT ${FEED_COLUMNS} FROM feeds ORDER BY sort_order ASC, id ASC`,
+    )
     .all<FeedRow>();
   return results.map(rowToFeedDto);
 }
@@ -154,13 +164,17 @@ export async function addFeeds(
     .slice(0, available);
   if (toInsert.length === 0) return [];
 
+  // New feeds go to the end of the configured order.
+  let nextOrder =
+    existing.results.reduce((max, row) => Math.max(max, row.sort_order), -1) +
+    1;
   await db.batch(
     toInsert.map((feed) =>
       db
         .prepare(
-          `INSERT OR IGNORE INTO feeds (url, title, site_url) VALUES (?, ?, ?)`,
+          `INSERT OR IGNORE INTO feeds (url, title, site_url, sort_order) VALUES (?, ?, ?, ?)`,
         )
-        .bind(feed.url, feed.title, feed.siteUrl),
+        .bind(feed.url, feed.title, feed.siteUrl, nextOrder++),
     ),
   );
   const createdUrls = new Set(toInsert.map((feed) => feed.url));
@@ -301,6 +315,78 @@ export async function updateFeed(
 
   const feed = await getFeed(db, id);
   return feed ? { kind: "updated", feed } : { kind: "missing" };
+}
+
+export interface FeedMovePlan {
+  ids: number[];
+  moved: boolean;
+}
+
+/**
+ * Computes the id order after a one-step move. An unknown id yields null; a
+ * boundary move reports `moved: false` and leaves the order untouched.
+ */
+export function planFeedMove(
+  feeds: ReadonlyArray<{ id: number }>,
+  id: number,
+  direction: FeedMoveDirection,
+): FeedMovePlan | null {
+  const index = feeds.findIndex((feed) => feed.id === id);
+  if (index === -1) return null;
+
+  const ids = feeds.map((feed) => feed.id);
+  const target = direction === "up" ? index - 1 : index + 1;
+  if (target < 0 || target >= ids.length) return { ids, moved: false };
+
+  [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+  return { ids, moved: true };
+}
+
+/** One UPDATE per feed, rewriting the whole order to 0..n-1. Kept pure so
+ * tests can assert the batch without a D1 binding. */
+export function feedOrderStatements(
+  ids: readonly number[],
+): StatementDescription[] {
+  return ids.map((id, index) => ({
+    sql: "UPDATE feeds SET sort_order = ? WHERE id = ?",
+    params: [index, id],
+  }));
+}
+
+export type MoveFeedOutcome =
+  | { kind: "moved"; feeds: FeedDto[] }
+  | { kind: "unchanged"; feeds: FeedDto[] }
+  | { kind: "missing" };
+
+/**
+ * Swaps a feed with its neighbour. The whole order is written in one batch,
+ * which also normalizes ties left by the column's default of 0.
+ */
+export async function moveFeed(
+  db: D1Database,
+  id: number,
+  direction: FeedMoveDirection,
+): Promise<MoveFeedOutcome> {
+  const feeds = await listFeeds(db);
+  const plan = planFeedMove(feeds, id, direction);
+  if (!plan) return { kind: "missing" };
+  if (!plan.moved) return { kind: "unchanged", feeds };
+
+  const statements = feedOrderStatements(plan.ids);
+  await db.batch(
+    statements.map((statement) =>
+      db.prepare(statement.sql).bind(...statement.params),
+    ),
+  );
+
+  const byId = new Map(feeds.map((feed) => [feed.id, feed]));
+  return {
+    kind: "moved",
+    feeds: plan.ids.map((feedId, index) => ({
+      ...byId.get(feedId)!,
+      sortOrder: index,
+    })),
+  };
 }
 
 /** Adapts the D1 functions to the structural store used by orchestration. */

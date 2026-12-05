@@ -49,7 +49,7 @@ import { authClient } from "@/lib/auth-client";
 import { formatDateTime } from "@/lib/format";
 
 export function meta() {
-  return [{ title: "Admins · Boring Signal Admin" }];
+  return [{ title: "Admins · signal. Admin" }];
 }
 
 export default function Admins() {
