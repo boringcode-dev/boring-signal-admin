@@ -43,6 +43,7 @@ describe("sendOtpEmail", () => {
       reply_to: string;
       subject: string;
       text: string;
+      html?: string;
       headers?: Record<string, string>;
     };
     expect(body.to).toBe("admin@example.com");
@@ -50,6 +51,8 @@ describe("sendOtpEmail", () => {
     expect(body.reply_to).toBe("hi@boringcode.dev");
     expect(body.subject).toContain("sign-in code");
     expect(body.text).toContain("483920");
+    expect(body.html).toContain("483920");
+    expect(body.html).toContain("Your sign-in code");
     // The REST API rejects Reply-To in `headers` with email.invalid;
     // reply_to must stay a top-level field.
     expect(body.headers).toBeUndefined();
