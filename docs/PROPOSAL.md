@@ -1,4 +1,4 @@
-# Boring Signal Admin — Architecture & Stack Proposal
+# signal. Admin — Architecture & Stack Proposal
 
 Status: **approved** — merged 2026-12-03
 Date: 2026-12-03

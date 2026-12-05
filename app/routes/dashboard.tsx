@@ -49,7 +49,7 @@ interface Health {
 const TrendCharts = lazy(() => import("@/components/trend-charts"));
 
 export function meta() {
-  return [{ title: "Dashboard · Boring Signal Admin" }];
+  return [{ title: "Dashboard · signal. Admin" }];
 }
 
 export default function Dashboard() {

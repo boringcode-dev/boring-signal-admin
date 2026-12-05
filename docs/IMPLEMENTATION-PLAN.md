@@ -31,6 +31,9 @@ hardening are merged to `main`.
   URL, lock-guarded removal (`feed:<id>`), one `DB.batch` per mutation.
 - `functions/server/queue.ts` — producer-only `REFRESH_QUEUE` publisher.
 - `functions/server/routes/feeds.ts` — list/add/remove/toggle/OPML/refresh.
+- Custom feed display order: `feeds.sort_order` (a column owned by
+  boring-signal's D1 migration), up/down controls on the Feeds screen, and a
+  `feed.reorder` audit entry.
 - Contract tests mirroring boring-signal's `feedsAdmin.spec.ts` and
   `refreshQueue.spec.ts`.
 

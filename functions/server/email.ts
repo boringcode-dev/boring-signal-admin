@@ -18,7 +18,7 @@ export async function sendMagicLinkEmail(
   url: string,
 ): Promise<void> {
   const text = [
-    "Sign in to Boring Signal Admin",
+    "Sign in to signal. Admin",
     "",
     "Open this single-use link to finish signing in:",
     url,
@@ -51,7 +51,7 @@ export async function sendMagicLinkEmail(
         to,
         from: FROM,
         reply_to: REPLY_TO,
-        subject: "Your Boring Signal Admin sign-in link",
+        subject: "Your signal. Admin sign-in link",
         text,
       }),
     },

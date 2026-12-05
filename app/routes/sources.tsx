@@ -80,7 +80,7 @@ function matchesFilter(state: SourceState, filter: SourceFilter): boolean {
 }
 
 export function meta() {
-  return [{ title: "Sources · Boring Signal Admin" }];
+  return [{ title: "Sources · signal. Admin" }];
 }
 
 export default function Sources() {

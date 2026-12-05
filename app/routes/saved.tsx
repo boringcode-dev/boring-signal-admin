@@ -39,7 +39,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 export function meta() {
-  return [{ title: "Saved · Boring Signal Admin" }];
+  return [{ title: "Saved · signal. Admin" }];
 }
 
 export default function Saved() {
