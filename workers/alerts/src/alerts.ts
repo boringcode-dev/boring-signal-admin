@@ -1,7 +1,9 @@
 // Pure alert decisions and email content. Kept free of D1 and fetch so the
 // hourly Worker's transition rules can be unit-tested without bindings.
 
+import { formatDuration, formatSource, formatTimestamp } from "./format";
 import type { SourceHealth, SourceHealthState } from "./health";
+import { renderAlertHtml } from "./template";
 
 export type AlertKind = "degraded" | "stalled" | "recovered";
 
@@ -63,20 +65,7 @@ export function decideAlert(
 export interface AlertEmailContent {
   subject: string;
   text: string;
-}
-
-function formatDuration(ms: number): string {
-  const hours = ms / (60 * 60 * 1000);
-  return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
-}
-
-function formatTimestamp(value: string | undefined, nowMs: number): string {
-  if (!value) return "never";
-  const parsed = Date.parse(value);
-  if (Number.isNaN(parsed)) return value;
-  const minutes = Math.max(0, Math.round((nowMs - parsed) / (60 * 1000)));
-  if (minutes < 60) return `${value} (${minutes}m ago)`;
-  return `${value} (${Math.round(minutes / 60)}h ago)`;
+  html: string;
 }
 
 /** Builds the subject and body for one transition. */
@@ -89,7 +78,7 @@ export function buildAlertEmail(
     const text = [
       "Boring Signal source recovered",
       "",
-      `Source: ${health.source}`,
+      `Source: ${formatSource(health.source, health.label)}`,
       "State: ok",
       `Last success: ${formatTimestamp(health.lastSuccessAt, nowMs)}`,
       `Last attempt: ${formatTimestamp(health.lastAttemptAt, nowMs)}`,
@@ -97,15 +86,16 @@ export function buildAlertEmail(
       "The source is inside its freshness SLO again.",
     ].join("\n");
     return {
-      subject: `[Boring Signal] ${health.source} recovered`,
+      subject: `signal. Admin - Source recovered: ${formatSource(health.source, health.label)}`,
       text,
+      html: renderAlertHtml(health, kind, nowMs),
     };
   }
 
   const text = [
     `Boring Signal source ${kind}`,
     "",
-    `Source: ${health.source}`,
+    `Source: ${formatSource(health.source, health.label)}`,
     `State: ${kind}`,
     `Error kind: ${health.lastErrorKind ?? "unclassified"}`,
     `Consecutive failures: ${health.consecutiveFailures}`,
@@ -118,7 +108,8 @@ export function buildAlertEmail(
   ].join("\n");
 
   return {
-    subject: `[Boring Signal] ${health.source} ${kind}`,
+    subject: `signal. Admin - Source ${kind}: ${formatSource(health.source, health.label)}`,
     text,
+    html: renderAlertHtml(health, kind, nowMs),
   };
 }

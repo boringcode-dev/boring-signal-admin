@@ -39,7 +39,7 @@ describe("sendOtpEmail", () => {
 
     const body = JSON.parse(init.body as string) as {
       to: string;
-      from: string;
+      from: { address: string; name?: string };
       reply_to: string;
       subject: string;
       text: string;
@@ -47,9 +47,12 @@ describe("sendOtpEmail", () => {
       headers?: Record<string, string>;
     };
     expect(body.to).toBe("admin@example.com");
-    expect(body.from).toBe("signal@signal.boringcode.dev");
+    expect(body.from).toEqual({
+      address: "signal@signal.boringcode.dev",
+      name: "signal. Admin",
+    });
     expect(body.reply_to).toBe("hi@boringcode.dev");
-    expect(body.subject).toContain("sign-in code");
+    expect(body.subject).toBe("signal. Admin - Your sign-in code");
     expect(body.text).toContain("483920");
     expect(body.html).toContain("483920");
     expect(body.html).toContain("Your sign-in code");
