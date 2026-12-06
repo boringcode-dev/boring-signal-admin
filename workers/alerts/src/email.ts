@@ -1,6 +1,8 @@
 import type { Env } from "./env";
 
-const FROM = "signal@signal.boringcode.dev";
+// Named address object, not an RFC 5322 string: Cloudflare's Email Sending
+// API treats "Name <addr>" as a literal address.
+const FROM = { address: "signal@signal.boringcode.dev", name: "signal. Admin" };
 const REPLY_TO = "hi@boringcode.dev";
 
 /**
@@ -13,6 +15,7 @@ export async function sendAlertEmail(
   to: string,
   subject: string,
   text: string,
+  html: string,
 ): Promise<void> {
   if (!env.EMAIL_API_TOKEN) {
     throw new Error("EMAIL_API_TOKEN is not configured");
@@ -32,6 +35,7 @@ export async function sendAlertEmail(
         reply_to: REPLY_TO,
         subject,
         text,
+        html,
       }),
     },
   );

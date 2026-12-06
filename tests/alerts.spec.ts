@@ -24,6 +24,10 @@ function state(overrides: Partial<SyncState> = {}): SyncState {
   return { source: "hackernews", itemCount: 20, ...overrides };
 }
 
+function derive(source: string, st: SyncState, label = source) {
+  return deriveSourceHealth({ key: source, label }, st, NOW);
+}
+
 function expectNotify(
   decision: AlertDecision,
   kind: "degraded" | "stalled" | "recovered",
@@ -72,7 +76,7 @@ describe("decideAlert", () => {
 
 describe("buildAlertEmail", () => {
   it("includes source, error kind, and last success for an incident", () => {
-    const health = deriveSourceHealth(
+    const health = derive(
       "hackernews",
       state({
         lastAttemptAt: at(10 * MINUTE),
@@ -81,29 +85,53 @@ describe("buildAlertEmail", () => {
         lastErrorKind: "http_error",
         consecutiveFailures: 3,
       }),
-      NOW,
     );
 
     const email = buildAlertEmail(health, "stalled", NOW);
-    expect(email.subject).toContain("hackernews");
-    expect(email.subject).toContain("stalled");
+    expect(email.subject).toBe("signal. Admin - Source stalled: hackernews");
     expect(email.text).toContain("Source: hackernews");
     expect(email.text).toContain("State: stalled");
     expect(email.text).toContain("Error kind: http_error");
     expect(email.text).toContain(`Last success: ${at(3 * HOUR)}`);
     expect(email.text).toContain("Consecutive failures: 3");
     expect(email.text).toContain("Staleness SLO: 2h");
+
+    expect(email.html).toContain("<!doctype html>");
+    expect(email.html).toContain("Source stalled");
+    expect(email.html).toContain("hackernews");
+    expect(email.html).toContain("http_error");
+    expect(email.html).toContain("Last success");
+    expect(email.html).toContain("Consecutive failures");
+    expect(email.html).toContain("Staleness SLO");
+    expect(email.html).toContain("#dc2626");
+    expect(email.html).toContain("https://admin.signal.boringcode.dev/sources");
+  });
+
+  it("escapes upstream error text in the HTML body", () => {
+    const health = derive(
+      "hackernews",
+      state({
+        lastAttemptAt: at(10 * MINUTE),
+        lastSuccessAt: at(30 * MINUTE),
+        lastError: `<script>alert("boom")</script> & "quoted"`,
+      }),
+    );
+
+    const email = buildAlertEmail(health, "degraded", NOW);
+    expect(email.html).not.toContain("<script>");
+    expect(email.html).toContain(
+      "&lt;script&gt;alert(&quot;boom&quot;)&lt;/script&gt; &amp; &quot;quoted&quot;",
+    );
   });
 
   it("classifies the error when the stored kind is absent", () => {
-    const health = deriveSourceHealth(
+    const health = derive(
       "github",
       state({
         source: "github",
         lastAttemptAt: at(30 * MINUTE),
         lastError: "fetch failed",
       }),
-      NOW,
     );
 
     const email = buildAlertEmail(health, "stalled", NOW);
@@ -112,16 +140,55 @@ describe("buildAlertEmail", () => {
   });
 
   it("sends a recovery email with the last success", () => {
-    const health = deriveSourceHealth(
+    const health = derive(
       "hackernews",
       state({ lastAttemptAt: at(5 * MINUTE), lastSuccessAt: at(5 * MINUTE) }),
-      NOW,
     );
 
     const email = buildAlertEmail(health, "recovered", NOW);
-    expect(email.subject).toContain("recovered");
+    expect(email.subject).toBe("signal. Admin - Source recovered: hackernews");
     expect(email.text).toContain("State: ok");
     expect(email.text).toContain(`Last success: ${at(5 * MINUTE)}`);
+
+    expect(email.html).toContain("Source recovered");
+    expect(email.html).toContain("Healthy");
+    expect(email.html).toContain("#16a34a");
+    expect(email.html).not.toContain("Last error");
+  });
+
+  it("shows a feed's title beside its id", () => {
+    const health = derive(
+      "feed:42",
+      state({
+        source: "feed:42",
+        lastAttemptAt: at(10 * MINUTE),
+        lastSuccessAt: at(40 * MINUTE),
+        lastError: "fetch failed",
+      }),
+      "My Blog",
+    );
+
+    const email = buildAlertEmail(health, "degraded", NOW);
+    expect(email.subject).toBe(
+      "signal. Admin - Source degraded: My Blog (feed:42)",
+    );
+    expect(email.text).toContain("Source: My Blog (feed:42)");
+    expect(email.html).toContain("My Blog");
+    expect(email.html).toContain("feed:42");
+  });
+
+  it("escapes a feed title in the HTML body", () => {
+    const health = derive(
+      "feed:7",
+      state({ source: "feed:7", lastSuccessAt: at(5 * MINUTE) }),
+      `<img src=x onerror="alert(1)">`,
+    );
+
+    const email = buildAlertEmail(health, "recovered", NOW);
+    expect(email.html).not.toContain("<img src=x");
+    expect(email.html).toContain(
+      "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;",
+    );
   });
 });
 
@@ -134,44 +201,40 @@ describe("deriveSourceHealth (worker copy)", () => {
   });
 
   it("derives ok, degraded, and stalled like functions/server/health.ts", () => {
-    const ok = deriveSourceHealth(
+    const ok = derive(
       "hackernews",
       state({ lastAttemptAt: at(5 * MINUTE), lastSuccessAt: at(5 * MINUTE) }),
-      NOW,
     );
     expect(ok.state).toBe("ok");
 
-    const degraded = deriveSourceHealth(
+    const degraded = derive(
       "hackernews",
       state({
         lastAttemptAt: at(10 * MINUTE),
         lastSuccessAt: at(40 * MINUTE),
         lastError: "fetch failed",
       }),
-      NOW,
     );
     expect(degraded.state).toBe("degraded");
 
-    const stalled = deriveSourceHealth(
+    const stalled = derive(
       "hackernews",
       state({ lastAttemptAt: at(10 * MINUTE), lastSuccessAt: at(3 * HOUR) }),
-      NOW,
     );
     expect(stalled.state).toBe("stalled");
     expect(stalled.staleByMs).toBe(HOUR);
   });
 
   it("keeps a never-succeeded source stalled", () => {
-    const health = deriveSourceHealth("hackernews", state(), NOW);
+    const health = derive("hackernews", state());
     expect(health.state).toBe("stalled");
     expect(health.ageMs).toBeNull();
   });
 
   it("keeps Hugging Face inside its daily SLO", () => {
-    const health = deriveSourceHealth(
+    const health = derive(
       "huggingface",
       state({ source: "huggingface", lastSuccessAt: at(20 * HOUR) }),
-      NOW,
     );
     expect(health.state).toBe("ok");
   });

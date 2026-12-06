@@ -1,9 +1,12 @@
 import type { Bindings } from "./env";
 
-const FROM = "signal@signal.boringcode.dev";
+// Cloudflare's Email Sending API takes a named address as { address, name };
+// the RFC 5322 "Name <addr>" string form is treated as a literal address.
+const FROM = { address: "signal@signal.boringcode.dev", name: "signal. Admin" };
 const REPLY_TO = "hi@boringcode.dev";
 const APP_URL = "https://admin.signal.boringcode.dev";
 const BRAND_ORANGE = "#f97316";
+const SUBJECT = "signal. Admin - Your sign-in code";
 
 function escapeHtml(value: string): string {
   return value
@@ -29,7 +32,7 @@ export function renderOtpHtml(to: string, otp: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-<title>Your signal. Admin sign-in code</title>
+<title>${SUBJECT}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#f4f4f5;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">Your sign-in code is ${safeOtp}. It expires in 10 minutes and works once.</div>
@@ -142,7 +145,7 @@ export async function sendOtpEmail(
         to,
         from: FROM,
         reply_to: REPLY_TO,
-        subject: "Your signal. Admin sign-in code",
+        subject: SUBJECT,
         text,
         html: renderOtpHtml(to, otp),
       }),

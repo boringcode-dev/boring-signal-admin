@@ -74,8 +74,15 @@ export interface SyncState {
   itemCount?: number | null;
 }
 
+/** A source key (`hackernews`, `feed:<id>`) plus its display label. */
+export interface HealthSource {
+  key: string;
+  label: string;
+}
+
 export interface SourceHealth {
   source: string;
+  label: string;
   state: SourceHealthState;
   lastAttemptAt?: string;
   lastSuccessAt?: string;
@@ -98,11 +105,11 @@ function parseTimestamp(value: string | null | undefined): number | null {
 }
 
 export function deriveSourceHealth(
-  source: string,
+  source: HealthSource,
   state: SyncState | undefined,
   nowMs: number,
 ): SourceHealth {
-  const maxStalenessMs = defaultMaxStalenessMs(source);
+  const maxStalenessMs = defaultMaxStalenessMs(source.key);
   const successMs = parseTimestamp(state?.lastSuccessAt);
   const attemptMs = parseTimestamp(state?.lastAttemptAt);
   const lastError = (state?.lastError ?? "").trim() || undefined;
@@ -132,7 +139,8 @@ export function deriveSourceHealth(
       : "ok";
 
   return {
-    source,
+    source: source.key,
+    label: source.label,
     state: healthState,
     ...(state?.lastAttemptAt ? { lastAttemptAt: state.lastAttemptAt } : {}),
     ...(state?.lastSuccessAt ? { lastSuccessAt: state.lastSuccessAt } : {}),

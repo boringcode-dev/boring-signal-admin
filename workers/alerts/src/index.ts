@@ -32,6 +32,8 @@ interface AdminRow {
 interface FeedRow {
   id: number;
   enabled: number;
+  title: string | null;
+  url: string;
 }
 
 function toSyncState(row: SyncStateRow): SyncState {
@@ -99,7 +101,9 @@ export async function runAlerts(env: Env, nowMs: number): Promise<void> {
     env.DB_ADMIN.prepare(
       `SELECT source, last_state, notified_at FROM source_alert_state`,
     ).all<AlertStateRow>(),
-    env.DB_SIGNAL.prepare(`SELECT id, enabled FROM feeds`).all<FeedRow>(),
+    env.DB_SIGNAL.prepare(
+      `SELECT id, enabled, title, url FROM feeds`,
+    ).all<FeedRow>(),
   ]);
 
   // A disabled feed is intentionally paused, so its stale sync_state must not
@@ -109,6 +113,17 @@ export async function runAlerts(env: Env, nowMs: number): Promise<void> {
       .filter((feed) => feed.enabled === 1)
       .map((feed) => `feed:${feed.id}`),
   );
+
+  // Admins recognise a feed by its title, not its row id; fall back to the
+  // URL (then the key) when the title is blank, matching the admin's source
+  // list.
+  const feedLabels = new Map<string, string>();
+  for (const feed of feedRows.results) {
+    feedLabels.set(
+      `feed:${feed.id}`,
+      (feed.title ?? "").trim() || feed.url || `feed:${feed.id}`,
+    );
+  }
 
   const admins = [
     ...new Set(
@@ -133,7 +148,14 @@ export async function runAlerts(env: Env, nowMs: number): Promise<void> {
     }
 
     const syncState = toSyncState(row);
-    const health = deriveSourceHealth(syncState.source, syncState, nowMs);
+    const health = deriveSourceHealth(
+      {
+        key: syncState.source,
+        label: feedLabels.get(syncState.source) ?? syncState.source,
+      },
+      syncState,
+      nowMs,
+    );
     const stored = alertBySource.get(health.source);
     const previousState = isSourceHealthState(stored?.last_state)
       ? stored.last_state
@@ -154,7 +176,13 @@ export async function runAlerts(env: Env, nowMs: number): Promise<void> {
     let delivered = 0;
     for (const recipient of admins) {
       try {
-        await sendAlertEmail(env, recipient, email.subject, email.text);
+        await sendAlertEmail(
+          env,
+          recipient,
+          email.subject,
+          email.text,
+          email.html,
+        );
         delivered += 1;
       } catch (error) {
         console.error(
