@@ -17,14 +17,22 @@ export interface CategoryListResponse {
 }
 
 /**
- * The built-in sources boring-signal always fetches. Keys and labels mirror
- * core/sources/index.ts and core/render.ts in boring-signal; keep them in
- * sync (the admin cannot read that registry).
+ * The built-in sources boring-signal always fetches. Keys, labels, and site
+ * URLs mirror core/sources in boring-signal; keep them in sync (the admin
+ * cannot read that registry).
  */
 export const BUILTIN_SOURCES = [
-  { key: "hackernews", label: "Hacker News" },
-  { key: "github", label: "GitHub" },
-  { key: "huggingface", label: "Hugging Face" },
+  {
+    key: "hackernews",
+    label: "Hacker News",
+    siteUrl: "https://news.ycombinator.com/",
+  },
+  { key: "github", label: "GitHub", siteUrl: "https://github.com/trending" },
+  {
+    key: "huggingface",
+    label: "Hugging Face",
+    siteUrl: "https://huggingface.co/papers/trending",
+  },
 ] as const;
 
 /** The source key boring-signal uses for a custom feed. */
