@@ -10,7 +10,6 @@ import {
   Pencil,
   Play,
   Plus,
-  Rss,
   Trash2,
   Upload,
   X,
@@ -37,8 +36,8 @@ import type {
   FeedPreviewResponse,
   OpmlImportResponse,
 } from "@shared/feeds";
+import type { SourceHealthDto } from "@shared/reads";
 
-import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +52,7 @@ import {
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -82,8 +82,16 @@ export default function Feeds() {
     queryFn: () => apiFetch<CategoryListResponse>("/categories"),
   });
 
+  const sourcesQuery = useQuery({
+    queryKey: ["sources"],
+    queryFn: () => apiFetch<SourceHealthDto[]>("/sources"),
+  });
+
   const feeds = feedsQuery.data?.feeds ?? [];
   const categories = categoriesQuery.data?.categories ?? [];
+  const sourceHealth = new Map(
+    (sourcesQuery.data ?? []).map((entry) => [entry.source, entry]),
+  );
   const cap = feedsQuery.data?.cap ?? MAX_FEEDS_PER_INSTANCE;
   const atCap = feeds.length >= cap;
 
@@ -222,6 +230,20 @@ export default function Feeds() {
     }
   }
 
+  async function saveBuiltinCategories(
+    source: string,
+    categoryIds: number[],
+    onSaved: () => void,
+  ) {
+    try {
+      await assignCategories.mutateAsync({ source, categoryIds });
+      toast.success("Categories updated");
+      onSaved();
+    } catch {
+      // The mutation's onError handler surfaces the problem.
+    }
+  }
+
   const bulkAction = useMutation({
     mutationFn: (action: { action: BulkFeedAction; ids: number[] }) =>
       apiFetch<BulkFeedResponse>("/feeds/bulk", {
@@ -352,7 +374,7 @@ export default function Feeds() {
     <div className="space-y-6">
       <PageHeader
         title="Feeds"
-        description="Add, reorder, pause, and remove the sources boring-signal refreshes."
+        description="Add, categorize, reorder, pause, and remove the sources boring-signal refreshes."
         actions={
           <>
             <Badge variant={atCap ? "warning" : "secondary"}>
@@ -375,69 +397,10 @@ export default function Feeds() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Built-in sources</CardTitle>
+          <CardTitle>Sources</CardTitle>
           <CardDescription>
-            Categories for the three sources boring-signal always fetches.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {categoriesQuery.isError ? (
-            <p className="text-sm text-muted-foreground">
-              Categories are unavailable: {categoriesQuery.error.message}
-            </p>
-          ) : categories.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No categories yet. Create them on the Categories page.
-            </p>
-          ) : (
-            BUILTIN_SOURCES.map((source) => {
-              const assigned = categoryIdsFor(source.key);
-              return (
-                <div
-                  key={source.key}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
-                >
-                  <span className="min-w-28 text-sm font-medium">
-                    {source.label}
-                  </span>
-                  {categories.map((category) => (
-                    <label
-                      key={category.id}
-                      className="flex items-center gap-1.5 text-sm"
-                    >
-                      <input
-                        type="checkbox"
-                        className="size-4 cursor-pointer accent-primary"
-                        checked={category.sources.includes(source.key)}
-                        disabled={
-                          assignCategories.isPending ||
-                          categoriesQuery.isPending
-                        }
-                        onChange={(event) => {
-                          const next = event.target.checked
-                            ? [...assigned, category.id]
-                            : assigned.filter((id) => id !== category.id);
-                          assignCategories.mutate({
-                            source: source.key,
-                            categoryIds: next,
-                          });
-                        }}
-                      />
-                      {category.name}
-                    </label>
-                  ))}
-                </div>
-              );
-            })
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Configured feeds</CardTitle>
-          <CardDescription>
-            Pausing a feed stops its refresh; removing it deletes its items.
+            Built-in sources are always fetched; custom feeds can be paused,
+            reordered, or removed. Categories apply to both.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -452,20 +415,13 @@ export default function Feeds() {
               message={`Could not load feeds: ${feedsQuery.error.message}`}
               onRetry={() => void feedsQuery.refetch()}
             />
-          ) : feeds.length === 0 ? (
-            <EmptyState
-              icon={Rss}
-              title="No feeds yet"
-              description="Add an RSS or Atom URL, or import an OPML document to get started."
-              action={
-                <Button size="sm" onClick={() => setFormOpen(true)}>
-                  <Plus className="size-4" aria-hidden />
-                  Add feed
-                </Button>
-              }
-            />
           ) : (
             <div className="space-y-3">
+              {categoriesQuery.isError ? (
+                <p className="text-sm text-muted-foreground">
+                  Categories are unavailable: {categoriesQuery.error.message}
+                </p>
+              ) : null}
               {selected.size > 0 ? (
                 <div
                   className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2"
@@ -515,14 +471,13 @@ export default function Feeds() {
                     <TableHead className="w-10">
                       <input
                         type="checkbox"
-                        aria-label="Select all feeds"
+                        aria-label="Select all custom feeds"
                         checked={allSelected}
                         onChange={toggleAllSelected}
                         className="size-4 cursor-pointer accent-primary"
                       />
                     </TableHead>
                     <TableHead>Title</TableHead>
-                    <TableHead>URL</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Categories</TableHead>
                     <TableHead>Last fetched</TableHead>
@@ -531,6 +486,19 @@ export default function Feeds() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {BUILTIN_SOURCES.map((source) => (
+                    <BuiltinRow
+                      key={source.key}
+                      source={source}
+                      health={sourceHealth.get(source.key)}
+                      categories={categories}
+                      assignedCategoryIds={categoryIdsFor(source.key)}
+                      saving={assignCategories.isPending}
+                      onSave={(categoryIds, onSaved) =>
+                        saveBuiltinCategories(source.key, categoryIds, onSaved)
+                      }
+                    />
+                  ))}
                   {feeds.map((feed, index) => (
                     <FeedRow
                       key={feed.id}
@@ -567,6 +535,12 @@ export default function Feeds() {
                   ))}
                 </TableBody>
               </Table>
+              {feeds.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No custom feeds yet. Add an RSS or Atom URL, or import an OPML
+                  document to start refreshing.
+                </p>
+              ) : null}
             </div>
           )}
         </CardContent>
@@ -746,6 +720,225 @@ export default function Feeds() {
   );
 }
 
+/** View/edit rendering of a source's category assignments. */
+function CategoriesCell({
+  editing,
+  categories,
+  assignedIds,
+  draftIds,
+  saving,
+  onChange,
+}: {
+  editing: boolean;
+  categories: CategoryDto[];
+  assignedIds: number[];
+  draftIds: number[];
+  saving: boolean;
+  onChange: (next: number[]) => void;
+}) {
+  if (editing) {
+    if (categories.length === 0) {
+      return <span className="text-muted-foreground">—</span>;
+    }
+    return (
+      <MultiSelect
+        label="Categories"
+        options={categories.map((category) => ({
+          value: category.id,
+          label: category.name,
+        }))}
+        value={draftIds}
+        onChange={onChange}
+        disabled={saving}
+      />
+    );
+  }
+
+  if (assignedIds.length === 0) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  return (
+    <div className="flex max-w-56 flex-wrap gap-1">
+      {assignedIds.map((id) => {
+        const category = categories.find((entry) => entry.id === id);
+        return category ? (
+          <Badge key={id} variant="secondary">
+            {category.name}
+          </Badge>
+        ) : null;
+      })}
+    </div>
+  );
+}
+
+function BuiltinRow({
+  source,
+  health,
+  categories,
+  assignedCategoryIds,
+  saving,
+  onSave,
+}: {
+  source: (typeof BUILTIN_SOURCES)[number];
+  health: SourceHealthDto | undefined;
+  categories: CategoryDto[];
+  assignedCategoryIds: number[];
+  saving: boolean;
+  onSave: (categoryIds: number[], onSaved: () => void) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draftCategoryIds, setDraftCategoryIds] =
+    useState<number[]>(assignedCategoryIds);
+
+  function startEditing() {
+    setDraftCategoryIds(assignedCategoryIds);
+    setEditing(true);
+  }
+
+  function save() {
+    const categoriesChanged =
+      draftCategoryIds.length !== assignedCategoryIds.length ||
+      draftCategoryIds.some((id) => !assignedCategoryIds.includes(id));
+    if (!categoriesChanged) {
+      setEditing(false);
+      return;
+    }
+    onSave(draftCategoryIds, () => setEditing(false));
+  }
+
+  return (
+    <TableRow>
+      <TableCell>
+        <input
+          type="checkbox"
+          disabled
+          aria-label={`${source.label} is a built-in source`}
+          className="size-4 cursor-not-allowed opacity-40"
+        />
+      </TableCell>
+      <TableCell className="font-medium">
+        <div className="flex flex-wrap items-center gap-2">
+          {source.label}
+          <Badge variant="secondary">Built-in</Badge>
+        </div>
+        <a
+          href={source.siteUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          title={source.siteUrl}
+          className="block max-w-[34ch] truncate text-xs font-normal text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+        >
+          {source.siteUrl}
+        </a>
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
+        <Badge variant="secondary">Always on</Badge>
+      </TableCell>
+      <TableCell>
+        <CategoriesCell
+          editing={editing}
+          categories={categories}
+          assignedIds={assignedCategoryIds}
+          draftIds={draftCategoryIds}
+          saving={saving}
+          onChange={setDraftCategoryIds}
+        />
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        {formatTimestamp(health?.lastSuccessAt ?? null)}
+      </TableCell>
+      <TableCell className="max-w-56">
+        {health?.lastError ? (
+          <span className="text-destructive" title={health.lastError}>
+            {truncate(health.lastError, 60)}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+      <TableCell>
+        <div className="flex justify-end gap-1">
+          {editing ? (
+            <>
+              <Button size="sm" onClick={save} disabled={saving}>
+                {saving ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Check className="size-4" aria-hidden />
+                )}
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditing(false)}
+                disabled={saving}
+              >
+                <X className="size-4" aria-hidden />
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                disabled
+                aria-label={`Move ${source.label} up`}
+                title="Built-in sources cannot be reordered"
+              >
+                <ChevronUp className="size-4" aria-hidden />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                disabled
+                aria-label={`Move ${source.label} down`}
+                title="Built-in sources cannot be reordered"
+              >
+                <ChevronDown className="size-4" aria-hidden />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                onClick={startEditing}
+                disabled={saving}
+                aria-label={`Edit categories for ${source.label}`}
+                title="Edit categories"
+              >
+                <Pencil className="size-4" aria-hidden />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                disabled
+                aria-label={`Pause ${source.label}`}
+                title="Built-in sources are always enabled"
+              >
+                <Pause className="size-4" aria-hidden />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8 text-muted-foreground"
+                disabled
+                aria-label={`Delete ${source.label}`}
+                title="Built-in sources cannot be removed"
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
+            </>
+          )}
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
 function FeedRow({
   feed,
   selected,
@@ -800,14 +993,6 @@ function FeedRow({
     setEditing(true);
   }
 
-  function toggleDraftCategory(id: number) {
-    setDraftCategoryIds((current) =>
-      current.includes(id)
-        ? current.filter((categoryId) => categoryId !== id)
-        : [...current, id],
-    );
-  }
-
   function save() {
     const nextTitle = draftTitle.trim();
     const nextUrl = draftUrl.trim();
@@ -843,79 +1028,50 @@ function FeedRow({
       </TableCell>
       <TableCell className="font-medium">
         {editing ? (
-          <Input
-            aria-label="Feed title"
-            value={draftTitle}
-            onChange={(event) => setDraftTitle(event.target.value)}
-            disabled={saving}
-          />
+          <div className="space-y-2">
+            <Input
+              aria-label="Feed title"
+              value={draftTitle}
+              onChange={(event) => setDraftTitle(event.target.value)}
+              disabled={saving}
+            />
+            <Input
+              aria-label="Feed URL"
+              type="url"
+              value={draftUrl}
+              onChange={(event) => setDraftUrl(event.target.value)}
+              disabled={saving}
+            />
+          </div>
         ) : (
-          feed.title
+          <>
+            {feed.title}
+            <a
+              href={feed.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              title={feed.url}
+              className="block max-w-[34ch] truncate text-xs font-normal text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              {feed.url}
+            </a>
+          </>
         )}
       </TableCell>
-      <TableCell>
-        {editing ? (
-          <Input
-            aria-label="Feed URL"
-            type="url"
-            value={draftUrl}
-            onChange={(event) => setDraftUrl(event.target.value)}
-            disabled={saving}
-          />
-        ) : (
-          <a
-            href={feed.url}
-            target="_blank"
-            rel="noreferrer noopener"
-            title={feed.url}
-            className="block max-w-[34ch] truncate text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            {feed.url}
-          </a>
-        )}
-      </TableCell>
-      <TableCell>
+      <TableCell className="whitespace-nowrap">
         <Badge variant={feed.enabled ? "success" : "secondary"}>
           {feed.enabled ? "Enabled" : "Paused"}
         </Badge>
       </TableCell>
       <TableCell>
-        {editing ? (
-          categories.length === 0 ? (
-            <span className="text-muted-foreground">—</span>
-          ) : (
-            <div className="flex max-w-56 flex-wrap gap-x-3 gap-y-1">
-              {categories.map((category) => (
-                <label
-                  key={category.id}
-                  className="flex items-center gap-1.5 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    className="size-4 cursor-pointer accent-primary"
-                    checked={draftCategoryIds.includes(category.id)}
-                    disabled={saving}
-                    onChange={() => toggleDraftCategory(category.id)}
-                  />
-                  {category.name}
-                </label>
-              ))}
-            </div>
-          )
-        ) : assignedCategoryIds.length === 0 ? (
-          <span className="text-muted-foreground">—</span>
-        ) : (
-          <div className="flex max-w-56 flex-wrap gap-1">
-            {assignedCategoryIds.map((id) => {
-              const category = categories.find((entry) => entry.id === id);
-              return category ? (
-                <Badge key={id} variant="secondary">
-                  {category.name}
-                </Badge>
-              ) : null;
-            })}
-          </div>
-        )}
+        <CategoriesCell
+          editing={editing}
+          categories={categories}
+          assignedIds={assignedCategoryIds}
+          draftIds={draftCategoryIds}
+          saving={saving}
+          onChange={setDraftCategoryIds}
+        />
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
         {formatTimestamp(feed.lastFetchedAt)}
