@@ -3,7 +3,8 @@ import type { SessionUser } from "@shared/contracts";
 export interface Bindings {
   /** Admin-owned D1: auth tables. */
   DB_ADMIN: D1Database;
-  /** boring-signal D1, bound read/write. Writes are scoped to feed management. */
+  /** boring-signal D1, bound read/write. Writes are scoped to feed and
+   * category management. */
   DB_SIGNAL: D1Database;
   /** boring-signal refresh queue, producer-only. */
   REFRESH_QUEUE: Queue<unknown>;
