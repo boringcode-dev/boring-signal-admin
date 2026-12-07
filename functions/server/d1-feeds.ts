@@ -93,9 +93,10 @@ export interface StatementDescription {
 }
 
 /**
- * The five deletes that remove a feed, in the order boring-signal uses:
- * items, sync_state, refresh_locks, feeds, feed_icons. All but the last are
- * keyed by the `feed:<id>` source; feed_icons is keyed by the feed id.
+ * The six deletes that remove a feed, in the order boring-signal uses:
+ * items, sync_state, refresh_locks, category_sources, feeds, feed_icons. All
+ * but feeds and feed_icons are keyed by the `feed:<id>` source; those two are
+ * keyed by the feed id.
  */
 export function feedRemovalStatements(feedId: number): StatementDescription[] {
   const source = `feed:${feedId}`;
@@ -103,6 +104,7 @@ export function feedRemovalStatements(feedId: number): StatementDescription[] {
     { sql: `DELETE FROM items WHERE source = ?`, params: [source] },
     { sql: `DELETE FROM sync_state WHERE source = ?`, params: [source] },
     { sql: `DELETE FROM refresh_locks WHERE source = ?`, params: [source] },
+    { sql: `DELETE FROM category_sources WHERE source = ?`, params: [source] },
     { sql: `DELETE FROM feeds WHERE id = ?`, params: [feedId] },
     { sql: `DELETE FROM feed_icons WHERE feed_id = ?`, params: [feedId] },
   ];

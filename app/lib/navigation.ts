@@ -7,6 +7,7 @@ import {
   Newspaper,
   Rss,
   ServerCog,
+  Tags,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -32,6 +33,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Content",
     items: [
       { to: "/feeds", label: "Feeds", icon: Rss },
+      { to: "/categories", label: "Categories", icon: Tags },
       { to: "/items", label: "Items", icon: Newspaper },
       { to: "/digests", label: "Digests", icon: FileText },
       { to: "/saved", label: "Saved", icon: Bookmark },

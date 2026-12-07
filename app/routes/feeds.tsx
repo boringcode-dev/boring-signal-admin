@@ -23,6 +23,12 @@ import {
   type BulkFeedAction,
   type FeedMoveDirection,
 } from "@shared/contracts";
+import {
+  BUILTIN_SOURCES,
+  feedSourceKey,
+  type CategoryDto,
+  type CategoryListResponse,
+} from "@shared/categories";
 import type {
   AddFeedResponse,
   BulkFeedResponse,
@@ -71,9 +77,21 @@ export default function Feeds() {
     queryFn: () => apiFetch<FeedListResponse>("/feeds"),
   });
 
+  const categoriesQuery = useQuery({
+    queryKey: ["categories"],
+    queryFn: () => apiFetch<CategoryListResponse>("/categories"),
+  });
+
   const feeds = feedsQuery.data?.feeds ?? [];
+  const categories = categoriesQuery.data?.categories ?? [];
   const cap = feedsQuery.data?.cap ?? MAX_FEEDS_PER_INSTANCE;
   const atCap = feeds.length >= cap;
+
+  function categoryIdsFor(source: string): number[] {
+    return categories
+      .filter((category) => category.sources.includes(source))
+      .map((category) => category.id);
+  }
 
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<"one" | "opml">("one");
@@ -166,12 +184,42 @@ export default function Feeds() {
     },
   });
 
-  function saveFeed(
+  const assignCategories = useMutation({
+    mutationFn: (change: { source: string; categoryIds: number[] }) =>
+      apiFetch<void>("/source-categories", {
+        method: "PUT",
+        body: JSON.stringify(change),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["categories"] });
+    },
+    onError: (error) =>
+      toast.error(errorMessage(error, "Could not update categories.")),
+  });
+
+  async function saveFeed(
     feedId: number,
     changes: { title?: string; url?: string },
+    categoryIds: number[] | null,
     onSaved: () => void,
   ) {
-    editFeed.mutate({ id: feedId, changes }, { onSuccess: onSaved });
+    const hasFieldChanges =
+      changes.title !== undefined || changes.url !== undefined;
+    try {
+      if (hasFieldChanges) {
+        await editFeed.mutateAsync({ id: feedId, changes });
+      }
+      if (categoryIds) {
+        await assignCategories.mutateAsync({
+          source: feedSourceKey(feedId),
+          categoryIds,
+        });
+        if (!hasFieldChanges) toast.success("Categories updated");
+      }
+      onSaved();
+    } catch {
+      // The mutations' onError handlers surface the problem.
+    }
   }
 
   const bulkAction = useMutation({
@@ -327,6 +375,66 @@ export default function Feeds() {
 
       <Card>
         <CardHeader>
+          <CardTitle>Built-in sources</CardTitle>
+          <CardDescription>
+            Categories for the three sources boring-signal always fetches.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {categoriesQuery.isError ? (
+            <p className="text-sm text-muted-foreground">
+              Categories are unavailable: {categoriesQuery.error.message}
+            </p>
+          ) : categories.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No categories yet. Create them on the Categories page.
+            </p>
+          ) : (
+            BUILTIN_SOURCES.map((source) => {
+              const assigned = categoryIdsFor(source.key);
+              return (
+                <div
+                  key={source.key}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                >
+                  <span className="min-w-28 text-sm font-medium">
+                    {source.label}
+                  </span>
+                  {categories.map((category) => (
+                    <label
+                      key={category.id}
+                      className="flex items-center gap-1.5 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-4 cursor-pointer accent-primary"
+                        checked={category.sources.includes(source.key)}
+                        disabled={
+                          assignCategories.isPending ||
+                          categoriesQuery.isPending
+                        }
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...assigned, category.id]
+                            : assigned.filter((id) => id !== category.id);
+                          assignCategories.mutate({
+                            source: source.key,
+                            categoryIds: next,
+                          });
+                        }}
+                      />
+                      {category.name}
+                    </label>
+                  ))}
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Configured feeds</CardTitle>
           <CardDescription>
             Pausing a feed stops its refresh; removing it deletes its items.
@@ -416,6 +524,7 @@ export default function Feeds() {
                     <TableHead>Title</TableHead>
                     <TableHead>URL</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Categories</TableHead>
                     <TableHead>Last fetched</TableHead>
                     <TableHead>Last error</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -433,7 +542,11 @@ export default function Feeds() {
                         deleteFeed.isPending ||
                         moveFeed.isPending
                       }
-                      saving={editFeed.isPending}
+                      saving={editFeed.isPending || assignCategories.isPending}
+                      categories={categories}
+                      assignedCategoryIds={categoryIdsFor(
+                        feedSourceKey(feed.id),
+                      )}
                       canMoveUp={index > 0}
                       canMoveDown={index < feeds.length - 1}
                       onMoveUp={() =>
@@ -447,8 +560,8 @@ export default function Feeds() {
                       onConfirm={() => setConfirmingId(feed.id)}
                       onCancel={() => setConfirmingId(null)}
                       onDelete={() => deleteFeed.mutate(feed.id)}
-                      onSave={(changes, onSaved) =>
-                        saveFeed(feed.id, changes, onSaved)
+                      onSave={(changes, categoryIds, onSaved) =>
+                        saveFeed(feed.id, changes, categoryIds, onSaved)
                       }
                     />
                   ))}
@@ -639,6 +752,8 @@ function FeedRow({
   confirming,
   busy,
   saving,
+  categories,
+  assignedCategoryIds,
   canMoveUp,
   canMoveDown,
   onMoveUp,
@@ -655,6 +770,8 @@ function FeedRow({
   confirming: boolean;
   busy: boolean;
   saving: boolean;
+  categories: CategoryDto[];
+  assignedCategoryIds: number[];
   canMoveUp: boolean;
   canMoveDown: boolean;
   onMoveUp: () => void;
@@ -666,17 +783,29 @@ function FeedRow({
   onDelete: () => void;
   onSave: (
     changes: { title?: string; url?: string },
+    categoryIds: number[] | null,
     onSaved: () => void,
   ) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(feed.title);
   const [draftUrl, setDraftUrl] = useState(feed.url);
+  const [draftCategoryIds, setDraftCategoryIds] =
+    useState<number[]>(assignedCategoryIds);
 
   function startEditing() {
     setDraftTitle(feed.title);
     setDraftUrl(feed.url);
+    setDraftCategoryIds(assignedCategoryIds);
     setEditing(true);
+  }
+
+  function toggleDraftCategory(id: number) {
+    setDraftCategoryIds((current) =>
+      current.includes(id)
+        ? current.filter((categoryId) => categoryId !== id)
+        : [...current, id],
+    );
   }
 
   function save() {
@@ -685,11 +814,20 @@ function FeedRow({
     const changes: { title?: string; url?: string } = {};
     if (nextTitle !== feed.title) changes.title = nextTitle;
     if (nextUrl !== feed.url) changes.url = nextUrl;
-    if (changes.title === undefined && changes.url === undefined) {
+    const categoriesChanged =
+      draftCategoryIds.length !== assignedCategoryIds.length ||
+      draftCategoryIds.some((id) => !assignedCategoryIds.includes(id));
+    if (
+      changes.title === undefined &&
+      changes.url === undefined &&
+      !categoriesChanged
+    ) {
       setEditing(false);
       return;
     }
-    onSave(changes, () => setEditing(false));
+    onSave(changes, categoriesChanged ? draftCategoryIds : null, () =>
+      setEditing(false),
+    );
   }
 
   return (
@@ -740,6 +878,44 @@ function FeedRow({
         <Badge variant={feed.enabled ? "success" : "secondary"}>
           {feed.enabled ? "Enabled" : "Paused"}
         </Badge>
+      </TableCell>
+      <TableCell>
+        {editing ? (
+          categories.length === 0 ? (
+            <span className="text-muted-foreground">—</span>
+          ) : (
+            <div className="flex max-w-56 flex-wrap gap-x-3 gap-y-1">
+              {categories.map((category) => (
+                <label
+                  key={category.id}
+                  className="flex items-center gap-1.5 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    className="size-4 cursor-pointer accent-primary"
+                    checked={draftCategoryIds.includes(category.id)}
+                    disabled={saving}
+                    onChange={() => toggleDraftCategory(category.id)}
+                  />
+                  {category.name}
+                </label>
+              ))}
+            </div>
+          )
+        ) : assignedCategoryIds.length === 0 ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <div className="flex max-w-56 flex-wrap gap-1">
+            {assignedCategoryIds.map((id) => {
+              const category = categories.find((entry) => entry.id === id);
+              return category ? (
+                <Badge key={id} variant="secondary">
+                  {category.name}
+                </Badge>
+              ) : null;
+            })}
+          </div>
+        )}
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
         {formatTimestamp(feed.lastFetchedAt)}

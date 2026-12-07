@@ -11,6 +11,7 @@ export default [
     index("./routes/dashboard.tsx"),
     route("sources", "./routes/sources.tsx"),
     route("feeds", "./routes/feeds.tsx"),
+    route("categories", "./routes/categories.tsx"),
     route("items", "./routes/items.tsx"),
     route("digests", "./routes/digests.tsx"),
     route("saved", "./routes/saved.tsx"),

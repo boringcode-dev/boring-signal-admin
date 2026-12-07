@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   addFeedSchema,
   bulkFeedSchema,
+  categoryNameSchema,
+  createCategorySchema,
   feedUrlSchema,
   paginationSchema,
   problem,
+  setSourceCategoriesSchema,
   testFeedSchema,
   updateFeedSchema,
 } from "../shared/contracts";
@@ -146,5 +149,54 @@ describe("paginationSchema", () => {
     });
     expect(paginationSchema.safeParse({ limit: "0" }).success).toBe(false);
     expect(paginationSchema.safeParse({ limit: "101" }).success).toBe(false);
+  });
+});
+
+describe("categoryNameSchema", () => {
+  it("trims and accepts a free-text name", () => {
+    expect(categoryNameSchema.parse("  AI & Machine Learning  ")).toBe(
+      "AI & Machine Learning",
+    );
+  });
+
+  it("rejects empty and over-long names", () => {
+    expect(categoryNameSchema.safeParse("   ").success).toBe(false);
+    expect(categoryNameSchema.safeParse("x".repeat(41)).success).toBe(false);
+  });
+});
+
+describe("createCategorySchema", () => {
+  it("requires a name", () => {
+    expect(createCategorySchema.parse({ name: "Security" })).toEqual({
+      name: "Security",
+    });
+    expect(createCategorySchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("setSourceCategoriesSchema", () => {
+  it("accepts a source with an arbitrary id set", () => {
+    expect(
+      setSourceCategoriesSchema.parse({ source: "feed:4", categoryIds: [] }),
+    ).toEqual({ source: "feed:4", categoryIds: [] });
+    expect(
+      setSourceCategoriesSchema.parse({
+        source: "hackernews",
+        categoryIds: [1, 2],
+      }),
+    ).toEqual({ source: "hackernews", categoryIds: [1, 2] });
+  });
+
+  it("rejects empty sources and non-positive ids", () => {
+    expect(
+      setSourceCategoriesSchema.safeParse({ source: "", categoryIds: [] })
+        .success,
+    ).toBe(false);
+    expect(
+      setSourceCategoriesSchema.safeParse({
+        source: "feed:1",
+        categoryIds: [0],
+      }).success,
+    ).toBe(false);
   });
 });

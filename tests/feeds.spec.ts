@@ -378,21 +378,22 @@ describe("feedOrderStatements", () => {
 });
 
 describe("feedRemovalStatements", () => {
-  it("builds the five deletes in boring-signal's exact order", () => {
+  it("builds the six deletes in boring-signal's exact order", () => {
     const statements = feedRemovalStatements(7);
 
     expect(statements.map((statement) => statement.sql)).toEqual([
       "DELETE FROM items WHERE source = ?",
       "DELETE FROM sync_state WHERE source = ?",
       "DELETE FROM refresh_locks WHERE source = ?",
+      "DELETE FROM category_sources WHERE source = ?",
       "DELETE FROM feeds WHERE id = ?",
       "DELETE FROM feed_icons WHERE feed_id = ?",
     ]);
-    expect(statements).toHaveLength(5);
-    expect(statements.slice(0, 3).map((statement) => statement.params)).toEqual(
-      [["feed:7"], ["feed:7"], ["feed:7"]],
+    expect(statements).toHaveLength(6);
+    expect(statements.slice(0, 4).map((statement) => statement.params)).toEqual(
+      [["feed:7"], ["feed:7"], ["feed:7"], ["feed:7"]],
     );
-    expect(statements[3]?.params).toEqual([7]);
     expect(statements[4]?.params).toEqual([7]);
+    expect(statements[5]?.params).toEqual([7]);
   });
 });

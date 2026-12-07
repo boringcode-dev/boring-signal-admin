@@ -103,6 +103,31 @@ export const moveFeedSchema = z.object({
   direction: feedMoveDirectionSchema,
 });
 
+/** Free-text category label; uniqueness is case-insensitive in D1. */
+export const categoryNameSchema = z.string().trim().min(1).max(40);
+
+export const createCategorySchema = z.object({
+  name: categoryNameSchema,
+});
+
+export const renameCategorySchema = z.object({
+  name: categoryNameSchema,
+});
+
+/** Moves one category one position in the display order. */
+export const moveCategorySchema = z.object({
+  direction: feedMoveDirectionSchema,
+});
+
+/**
+ * Replaces one source's category links. `source` is validated by the route
+ * against the built-in keys and the `feed:<id>` shape.
+ */
+export const setSourceCategoriesSchema = z.object({
+  source: z.string().trim().min(1).max(120),
+  categoryIds: z.array(z.number().int().positive()).max(100),
+});
+
 export const bulkFeedActionSchema = z.enum(["enable", "pause", "delete"]);
 
 /**
@@ -131,6 +156,13 @@ export type TestFeedInput = z.infer<typeof testFeedSchema>;
 export type UpdateFeedInput = z.infer<typeof updateFeedSchema>;
 export type FeedMoveDirection = z.infer<typeof feedMoveDirectionSchema>;
 export type MoveFeedInput = z.infer<typeof moveFeedSchema>;
+export type CategoryName = z.infer<typeof categoryNameSchema>;
+export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
+export type RenameCategoryInput = z.infer<typeof renameCategorySchema>;
+export type MoveCategoryInput = z.infer<typeof moveCategorySchema>;
+export type SetSourceCategoriesInput = z.infer<
+  typeof setSourceCategoriesSchema
+>;
 export type BulkFeedInput = z.infer<typeof bulkFeedSchema>;
 export type BulkFeedAction = z.infer<typeof bulkFeedActionSchema>;
 export type RefreshRequest = z.infer<typeof refreshRequestSchema>;
