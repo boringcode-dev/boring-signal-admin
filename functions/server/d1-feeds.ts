@@ -17,7 +17,7 @@ import { feedSiteUrlFromUrl } from "./url";
 // boring-signal reads it to order custom feeds. It lives in boring-signal's D1,
 // so that repository owns the migration that adds it.
 const FEED_COLUMNS =
-  "id, url, title, site_url, enabled, last_fetched_at, last_error, sort_order";
+  "id, url, title, title_override, site_url, enabled, last_fetched_at, last_error, sort_order";
 
 /** Columns read for a feed row, in the order the SELECT names them. */
 export const FEED_SELECT_COLUMNS = FEED_COLUMNS;
@@ -26,6 +26,7 @@ interface FeedRow {
   id: number;
   url: string;
   title: string;
+  title_override: string | null;
   site_url: string;
   enabled: number;
   last_fetched_at: string | null;
@@ -36,6 +37,8 @@ interface FeedRow {
 export interface FeedEntry {
   url: string;
   title: string;
+  /** Manual name that must survive refreshes; omitted for derived titles. */
+  titleOverride?: string;
   siteUrl: string;
 }
 
@@ -55,10 +58,11 @@ export interface FeedLockStore extends FeedStore {
   setEnabled(id: number, enabled: boolean): Promise<FeedDto | null>;
 }
 
-/** Fields a feed update may change. `siteUrl` follows a changed URL. */
+/** Fields a feed update may change. `siteUrl` follows a changed URL.
+ * `titleOverride` is the manual name; an empty string clears it. */
 export interface FeedUpdate {
   enabled?: boolean;
-  title?: string;
+  titleOverride?: string;
   url?: string;
   siteUrl?: string;
 }
@@ -111,10 +115,12 @@ export function feedRemovalStatements(feedId: number): StatementDescription[] {
 }
 
 export function rowToFeedDto(row: FeedRow): FeedDto {
+  const titleOverride = (row.title_override ?? "").trim() || null;
   return {
     id: row.id,
     url: row.url,
-    title: row.title,
+    title: titleOverride ?? row.title,
+    titleOverride,
     siteUrl: row.site_url,
     enabled: row.enabled !== 0,
     lastFetchedAt: row.last_fetched_at ?? null,
@@ -174,9 +180,15 @@ export async function addFeeds(
     toInsert.map((feed) =>
       db
         .prepare(
-          `INSERT OR IGNORE INTO feeds (url, title, site_url, sort_order) VALUES (?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO feeds (url, title, title_override, site_url, sort_order) VALUES (?, ?, ?, ?, ?)`,
         )
-        .bind(feed.url, feed.title, feed.siteUrl, nextOrder++),
+        .bind(
+          feed.url,
+          feed.title,
+          feed.titleOverride ?? "",
+          feed.siteUrl,
+          nextOrder++,
+        ),
     ),
   );
   const createdUrls = new Set(toInsert.map((feed) => feed.url));
@@ -271,9 +283,9 @@ export function feedUpdateStatement(
     assignments.push("url = ?");
     params.push(update.url);
   }
-  if (update.title !== undefined) {
-    assignments.push("title = ?");
-    params.push(update.title);
+  if (update.titleOverride !== undefined) {
+    assignments.push("title_override = ?");
+    params.push(update.titleOverride);
   }
   if (update.siteUrl !== undefined) {
     assignments.push("site_url = ?");

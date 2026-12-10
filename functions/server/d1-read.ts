@@ -40,6 +40,7 @@ interface FeedRow {
   id: number;
   url: string;
   title: string | null;
+  title_override: string | null;
   enabled: number;
 }
 
@@ -225,7 +226,7 @@ export async function listSources(
   const [feeds, states] = await Promise.all([
     db
       .prepare(
-        `SELECT id, url, title, enabled FROM feeds ORDER BY sort_order ASC, id ASC`,
+        `SELECT id, url, title, title_override, enabled FROM feeds ORDER BY sort_order ASC, id ASC`,
       )
       .all<FeedRow>(),
     db
@@ -254,7 +255,10 @@ export async function listSources(
 
   for (const feed of feeds.results) {
     const key = `feed:${feed.id}`;
-    const label = (feed.title ?? "").trim() || feed.url;
+    const label =
+      (feed.title_override ?? "").trim() ||
+      (feed.title ?? "").trim() ||
+      feed.url;
     const enabled = feed.enabled === 1;
     const health = deriveSourceHealth(
       { key, label },
@@ -798,7 +802,8 @@ export async function getTrends(
       .prepare(
         `SELECT sync_state.source AS source,
                 sync_state.last_success_at AS last_success_at,
-                feeds.title AS feed_title,
+                CASE WHEN COALESCE(feeds.title_override, '') <> ''
+                  THEN feeds.title_override ELSE feeds.title END AS feed_title,
                 feeds.url AS feed_url,
                 feeds.enabled AS feed_enabled
          FROM sync_state

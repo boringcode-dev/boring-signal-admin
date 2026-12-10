@@ -1035,6 +1035,9 @@ function FeedRow({
               onChange={(event) => setDraftTitle(event.target.value)}
               disabled={saving}
             />
+            <p className="text-xs text-muted-foreground">
+              Leave blank to use the title from the feed.
+            </p>
             <Input
               aria-label="Feed URL"
               type="url"
@@ -1045,7 +1048,14 @@ function FeedRow({
           </div>
         ) : (
           <>
-            {feed.title}
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {feed.title}
+              {feed.titleOverride ? (
+                <Badge variant="outline" title="This name survives refreshes">
+                  Custom
+                </Badge>
+              ) : null}
+            </span>
             <a
               href={feed.url}
               target="_blank"

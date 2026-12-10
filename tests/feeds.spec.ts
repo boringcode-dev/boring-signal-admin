@@ -10,6 +10,7 @@ import {
   importOpmlEntries,
   planFeedMove,
   removeFeedGuarded,
+  rowToFeedDto,
   type FeedEntry,
   type FeedLockStore,
 } from "../functions/server/d1-feeds";
@@ -30,6 +31,7 @@ class FakeStore implements FeedLockStore {
       id: this.nextId++,
       url,
       title,
+      titleOverride: null,
       siteUrl: "",
       enabled: true,
       lastFetchedAt: null,
@@ -289,22 +291,33 @@ describe("bulkRemoveFeeds", () => {
 });
 
 describe("feedUpdateStatement", () => {
-  it("builds a title-only update", () => {
-    const statement = feedUpdateStatement(5, { title: "New title" });
+  it("writes a manual title to the override column", () => {
+    const statement = feedUpdateStatement(5, { titleOverride: "New title" });
 
-    expect(statement.sql).toBe("UPDATE feeds SET title = ? WHERE id = ?");
+    expect(statement.sql).toBe(
+      "UPDATE feeds SET title_override = ? WHERE id = ?",
+    );
     expect(statement.params).toEqual(["New title", 5]);
+  });
+
+  it("clears the override when the title is blank", () => {
+    const statement = feedUpdateStatement(5, { titleOverride: "" });
+
+    expect(statement.sql).toBe(
+      "UPDATE feeds SET title_override = ? WHERE id = ?",
+    );
+    expect(statement.params).toEqual(["", 5]);
   });
 
   it("adds the dedupe guard when the URL changes", () => {
     const statement = feedUpdateStatement(5, {
       url: "https://b.example/feed",
-      title: "B",
+      titleOverride: "B",
       siteUrl: "https://b.example",
     });
 
     expect(statement.sql).toBe(
-      "UPDATE feeds SET url = ?, title = ?, site_url = ? WHERE id = ? " +
+      "UPDATE feeds SET url = ?, title_override = ?, site_url = ? WHERE id = ? " +
         "AND NOT EXISTS (SELECT 1 FROM feeds WHERE url = ? AND id <> ?)",
     );
     expect(statement.params).toEqual([
@@ -320,17 +333,49 @@ describe("feedUpdateStatement", () => {
   it("maps enabled to a 0/1 column value", () => {
     const statement = feedUpdateStatement(3, {
       enabled: false,
-      title: "T",
+      titleOverride: "T",
     });
 
     expect(statement.sql).toBe(
-      "UPDATE feeds SET title = ?, enabled = ? WHERE id = ?",
+      "UPDATE feeds SET title_override = ?, enabled = ? WHERE id = ?",
     );
     expect(statement.params).toEqual(["T", 0, 3]);
   });
 
   it("rejects an empty update", () => {
     expect(() => feedUpdateStatement(1, {})).toThrow(/at least one field/);
+  });
+});
+
+describe("rowToFeedDto", () => {
+  const row = {
+    id: 1,
+    url: "https://example.com/feed.xml",
+    title: "Feed's own title",
+    title_override: "",
+    site_url: "https://example.com",
+    enabled: 1,
+    last_fetched_at: null,
+    last_error: null,
+    sort_order: 0,
+  };
+
+  it("prefers a non-empty manual override", () => {
+    expect(rowToFeedDto({ ...row, title_override: "My name" })).toMatchObject({
+      title: "My name",
+      titleOverride: "My name",
+    });
+  });
+
+  it("falls back to the feed's own title when the override is blank", () => {
+    expect(rowToFeedDto(row)).toMatchObject({
+      title: "Feed's own title",
+      titleOverride: null,
+    });
+    expect(rowToFeedDto({ ...row, title_override: "   " })).toMatchObject({
+      title: "Feed's own title",
+      titleOverride: null,
+    });
   });
 });
 

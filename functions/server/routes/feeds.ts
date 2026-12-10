@@ -67,11 +67,15 @@ feedsRoutes.post("/feeds", async (c) => {
     return problemResponse(c, 400, "Bad Request", "invalid feed URL");
   }
 
+  // A name the operator typed must survive refreshes, so it becomes the
+  // override; a derived title is only a placeholder until the first fetch.
+  const enteredTitle = normalizeFeedTitle(title);
   const outcome = await addFeedEntry(
     d1FeedStore(c.env.DB_SIGNAL),
     {
       url,
-      title: normalizeFeedTitle(title) || feedTitleFromUrl(url),
+      title: enteredTitle || feedTitleFromUrl(url),
+      ...(enteredTitle ? { titleOverride: enteredTitle } : {}),
       siteUrl: feedSiteUrlFromUrl(url),
     },
     MAX_FEEDS_PER_INSTANCE,
@@ -174,9 +178,9 @@ feedsRoutes.patch("/feeds/:id", async (c) => {
     update.siteUrl = feedSiteUrlFromUrl(url);
   }
   if (input.title !== undefined) {
-    update.title =
-      normalizeFeedTitle(input.title) ||
-      feedTitleFromUrl(update.url ?? current.url);
+    // An empty title clears the override, so the feed's own title (kept
+    // current by the refresh path) shows again.
+    update.titleOverride = normalizeFeedTitle(input.title);
   }
 
   const outcome = await updateFeed(c.env.DB_SIGNAL, id, update);
