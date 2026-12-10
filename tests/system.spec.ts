@@ -180,18 +180,56 @@ describe("getTableUsage", () => {
   });
 });
 
-function okFetcher(payload: unknown): AnalyticsFetcher {
-  return async () => ({
-    ok: true,
-    status: 200,
-    json: async () => payload,
-  });
-}
-
 const ANALYTICS_ENV = {
   CLOUDFLARE_ACCOUNT_ID: "account-id",
   CF_ANALYTICS_API_TOKEN: "read-token",
 };
+
+function account(fields: Record<string, unknown>) {
+  return { data: { viewer: { accounts: [fields] } } };
+}
+
+const rowsPayload = (rowsRead: number, rowsWritten: number) =>
+  account({
+    d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead, rowsWritten } }],
+  });
+
+const storagePayload = (...sizes: number[]) =>
+  account({
+    d1StorageAdaptiveGroups: sizes.map((databaseSizeBytes, index) => ({
+      max: { databaseSizeBytes },
+      dimensions: { databaseId: `db-${index}` },
+    })),
+  });
+
+const queuePayload = (billableOperations: number) =>
+  account({
+    queueMessageOperationsAdaptiveGroups: [{ sum: { billableOperations } }],
+  });
+
+const workerPayload = (requests: number) =>
+  account({ workersInvocationsAdaptive: [{ sum: { requests } }] });
+
+/** Answers each dataset query from the payload registered for it, keyed by
+ * a substring of the query text. */
+function fetcherByDataset(payloads: Record<string, unknown>): {
+  fetcher: AnalyticsFetcher;
+  calls: string[];
+} {
+  const calls: string[] = [];
+  const fetcher: AnalyticsFetcher = async (_input, init) => {
+    const body = JSON.parse(String(init.body)) as { query: string };
+    calls.push(body.query);
+    const marker = Object.keys(payloads).find((key) =>
+      body.query.includes(key),
+    );
+    const payload = marker
+      ? payloads[marker]
+      : { errors: [{ message: "unknown dataset" }] };
+    return { ok: true, status: 200, json: async () => payload };
+  };
+  return { fetcher, calls };
+}
 
 describe("loadAnalytics", () => {
   it("degrades to not_configured without a token and makes no request", async () => {
@@ -210,43 +248,23 @@ describe("loadAnalytics", () => {
     expect(result.status).toBe("not_configured");
     expect(result.usage).toBeNull();
     expect(result.reason).toContain("token");
+    expect(result.unavailable.rowsRead).toContain("token");
+    expect(result.unavailable.workerRequests).toContain("token");
     expect(result.window.until).toBe(new Date(NOW).toISOString());
     expect(called).toBe(false);
   });
 
-  it("sums D1, storage, and queue usage from a successful response", async () => {
-    const result = await loadAnalytics(
-      ANALYTICS_ENV,
-      NOW,
-      okFetcher({
-        data: {
-          viewer: {
-            accounts: [
-              {
-                d1AnalyticsAdaptiveGroups: [
-                  { sum: { rowsRead: 10, rowsWritten: 2 } },
-                  { sum: { rowsRead: 5, rowsWritten: 1 } },
-                ],
-                d1StorageAdaptiveGroups: [
-                  {
-                    max: { databaseSizeBytes: 100 },
-                    dimensions: { databaseId: "a" },
-                  },
-                  {
-                    max: { databaseSizeBytes: 200 },
-                    dimensions: { databaseId: "b" },
-                  },
-                ],
-                queueMessageOperationsAdaptiveGroups: [
-                  { sum: { billableOperations: 4 } },
-                ],
-              },
-            ],
-          },
-        },
-      }),
-    );
+  it("measures every dataset independently", async () => {
+    const { fetcher, calls } = fetcherByDataset({
+      d1AnalyticsAdaptiveGroups: rowsPayload(15, 3),
+      d1StorageAdaptiveGroups: storagePayload(100, 200),
+      queueMessageOperationsAdaptiveGroups: queuePayload(4),
+      workersInvocationsAdaptive: workerPayload(12),
+    });
 
+    const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
+
+    expect(calls).toHaveLength(4);
     expect(result.status).toBe("ok");
     expect(result.reason).toBeNull();
     expect(result.usage).toEqual({
@@ -254,32 +272,56 @@ describe("loadAnalytics", () => {
       rowsWritten: 3,
       storageBytes: 300,
       queueOperations: 4,
+      workerRequests: 12,
     });
+    expect(result.unavailable).toEqual({});
   });
 
-  it("leaves unmeasured storage and queue usage null", async () => {
-    const result = await loadAnalytics(
-      ANALYTICS_ENV,
-      NOW,
-      okFetcher({
-        data: {
-          viewer: {
-            accounts: [{ d1AnalyticsAdaptiveGroups: [] }],
-          },
-        },
-      }),
-    );
+  it("keeps the other values when one dataset fails", async () => {
+    const { fetcher } = fetcherByDataset({
+      d1AnalyticsAdaptiveGroups: { errors: [{ message: "unknown field" }] },
+      d1StorageAdaptiveGroups: storagePayload(100),
+      queueMessageOperationsAdaptiveGroups: queuePayload(4),
+      workersInvocationsAdaptive: workerPayload(12),
+    });
+
+    const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
+
+    expect(result.status).toBe("ok");
+    expect(result.usage).toMatchObject({
+      rowsRead: null,
+      rowsWritten: null,
+      storageBytes: 100,
+      queueOperations: 4,
+      workerRequests: 12,
+    });
+    expect(result.unavailable.rowsRead).toContain("unknown field");
+    expect(result.unavailable.storageBytes).toBeUndefined();
+  });
+
+  it("treats empty counter datasets as zero but empty storage as unmeasured", async () => {
+    const empty = account({});
+    const { fetcher } = fetcherByDataset({
+      d1AnalyticsAdaptiveGroups: empty,
+      d1StorageAdaptiveGroups: empty,
+      queueMessageOperationsAdaptiveGroups: empty,
+      workersInvocationsAdaptive: empty,
+    });
+
+    const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
 
     expect(result.status).toBe("ok");
     expect(result.usage).toEqual({
       rowsRead: 0,
       rowsWritten: 0,
       storageBytes: null,
-      queueOperations: null,
+      queueOperations: 0,
+      workerRequests: 0,
     });
+    expect(result.unavailable.storageBytes).toContain("no rows");
   });
 
-  it("reports an HTTP failure without throwing", async () => {
+  it("reports an HTTP failure per dataset without throwing", async () => {
     const result = await loadAnalytics(ANALYTICS_ENV, NOW, async () => ({
       ok: false,
       status: 403,
@@ -289,25 +331,15 @@ describe("loadAnalytics", () => {
     expect(result.status).toBe("error");
     expect(result.usage).toBeNull();
     expect(result.reason).toContain("403");
-  });
-
-  it("reports GraphQL errors instead of returning partial usage", async () => {
-    const result = await loadAnalytics(
-      ANALYTICS_ENV,
-      NOW,
-      okFetcher({ errors: [{ message: "unknown dataset" }] }),
-    );
-
-    expect(result.status).toBe("error");
-    expect(result.reason).toContain("unknown dataset");
+    expect(result.unavailable.rowsRead).toContain("403");
   });
 
   it("reports a malformed response instead of throwing", async () => {
-    const result = await loadAnalytics(
-      ANALYTICS_ENV,
-      NOW,
-      okFetcher({ data: {} }),
-    );
+    const { fetcher } = fetcherByDataset({
+      query: { data: {} },
+    });
+
+    const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
 
     expect(result.status).toBe("error");
     expect(result.reason).toContain("no account data");

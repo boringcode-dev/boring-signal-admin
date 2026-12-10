@@ -51,23 +51,37 @@ export interface AnalyticsWindowDto {
   until: string;
 }
 
+/** One row of the budget table that Cloudflare analytics can measure. */
+export type AnalyticsMetric =
+  | "rowsRead"
+  | "rowsWritten"
+  | "storageBytes"
+  | "queueOperations"
+  | "workerRequests";
+
 export interface AnalyticsUsageDto {
-  rowsRead: number;
-  rowsWritten: number;
+  /** Null when that metric's query failed; see `unavailable` for why. */
+  rowsRead: number | null;
+  rowsWritten: number | null;
   /** Total D1 storage across the account, when the API reports it. */
   storageBytes: number | null;
   /** Queue billable operations in the window, when reported. */
   queueOperations: number | null;
+  /** Pages Functions requests in the window, when reported. */
+  workerRequests: number | null;
 }
 
 export type AnalyticsStatus = "not_configured" | "ok" | "error";
 
 export interface AnalyticsDto {
   status: AnalyticsStatus;
-  /** Why analytics is unavailable; null on success. */
+  /** Why no metric could be measured; null when at least one succeeded. */
   reason: string | null;
   window: AnalyticsWindowDto;
+  /** Null only when nothing could be measured. */
   usage: AnalyticsUsageDto | null;
+  /** Per-metric reason, so one unavailable value does not hide the rest. */
+  unavailable: Partial<Record<AnalyticsMetric, string>>;
 }
 
 export interface SystemOverviewDto {
