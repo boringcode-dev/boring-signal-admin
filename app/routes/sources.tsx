@@ -14,11 +14,7 @@ import type {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
-import {
-  BarBreakdown,
-  QuickStats,
-  QuickStatsSkeleton,
-} from "@/components/quick-stats";
+import { QuickStats, QuickStatsSkeleton } from "@/components/quick-stats";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -183,37 +179,6 @@ export default function Sources() {
           ]}
         />
       )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>Source health at a glance.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <BarBreakdown
-            title="Sources by state"
-            items={[
-              {
-                label: "Healthy",
-                value: rows.filter((row) => row.state === "ok").length,
-              },
-              {
-                label: "Degraded",
-                value: rows.filter((row) => row.state === "degraded").length,
-              },
-              {
-                label: "Stalled",
-                value: rows.filter((row) => row.state === "stalled").length,
-              },
-              {
-                label: "Paused",
-                value: rows.filter((row) => row.state === "disabled").length,
-              },
-            ]}
-            emptyLabel="No sources configured."
-          />
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>

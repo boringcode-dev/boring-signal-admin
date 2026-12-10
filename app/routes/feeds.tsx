@@ -44,6 +44,7 @@ import {
   BarBreakdown,
   QuickStats,
   QuickStatsSkeleton,
+  ReportCard,
 } from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -432,33 +433,22 @@ export default function Feeds() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>
-            How the configured sources are grouped and enabled.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-2">
-          <BarBreakdown
-            title="Sources per category"
-            items={categories.map((category) => ({
-              label: category.name,
-              value: category.sources.length,
-            }))}
-            emptyLabel="No categories yet."
-            limit={8}
-          />
-          <BarBreakdown
-            title="Custom feeds by state"
-            items={[
-              { label: "Enabled", value: enabledCount },
-              { label: "Paused", value: pausedCount },
-            ]}
-            emptyLabel="No custom feeds yet."
-          />
-        </CardContent>
-      </Card>
+      <ReportCard
+        id="feeds-categories"
+        title="Quick report"
+        description="How the configured sources are grouped by category."
+      >
+        <BarBreakdown
+          title="Sources per category"
+          items={categories.map((category) => ({
+            label: category.name,
+            value: category.sources.length,
+          }))}
+          emptyLabel="No categories yet."
+          limit={8}
+          columns={2}
+        />
+      </ReportCard>
 
       <Card>
         <CardHeader>

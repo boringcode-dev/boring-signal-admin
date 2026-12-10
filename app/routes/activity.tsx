@@ -12,6 +12,7 @@ import {
   BarBreakdown,
   QuickStats,
   QuickStatsSkeleton,
+  ReportCard,
 } from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -208,25 +209,21 @@ export default function Activity() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>
-            What the matching entries consist of.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <BarBreakdown
-            title="Entries by action"
-            items={[...actionCounts].map(([action, value]) => ({
-              label: actionLabel(action),
-              value,
-            }))}
-            emptyLabel="No entries match these filters."
-            limit={10}
-          />
-        </CardContent>
-      </Card>
+      <ReportCard
+        id="activity-actions"
+        title="Quick report"
+        description="What the matching entries consist of."
+      >
+        <BarBreakdown
+          title="Entries by action"
+          items={[...actionCounts].map(([action, value]) => ({
+            label: actionLabel(action),
+            value,
+          }))}
+          emptyLabel="No entries match these filters."
+          limit={10}
+        />
+      </ReportCard>
 
       <div className="rounded-xl border bg-card p-4 shadow-sm">
         <FilterForm

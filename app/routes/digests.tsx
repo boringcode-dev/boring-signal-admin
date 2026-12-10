@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import {
   QuickStats,
   QuickStatsSkeleton,
+  ReportCard,
   SparkBars,
 } from "@/components/quick-stats";
 import { buttonVariants } from "@/components/ui/button";
@@ -177,24 +178,20 @@ export default function Digests() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>
-            Briefing cadence across the last 30 days.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <SparkBars
-            title="Briefings per day (30 days)"
-            points={(trends.data?.digestCadence ?? []).map((day) => ({
-              label: day.date,
-              value: day.count,
-            }))}
-            summary={`${trends.data?.digestsTotal.toLocaleString() ?? 0} briefings generated over ${trends.data?.days ?? 30} days`}
-          />
-        </CardContent>
-      </Card>
+      <ReportCard
+        id="digests-cadence"
+        title="Quick report"
+        description="Briefing cadence across the last 30 days."
+      >
+        <SparkBars
+          title="Briefings per day (30 days)"
+          points={(trends.data?.digestCadence ?? []).map((day) => ({
+            label: day.date,
+            value: day.count,
+          }))}
+          summary={`${trends.data?.digestsTotal.toLocaleString() ?? 0} briefings generated over ${trends.data?.days ?? 30} days`}
+        />
+      </ReportCard>
 
       {digests.isPending ? (
         <div className="space-y-4">

@@ -23,11 +23,7 @@ import { ADMIN_ROLES } from "@shared/admins";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
-import {
-  BarBreakdown,
-  QuickStats,
-  QuickStatsSkeleton,
-} from "@/components/quick-stats";
+import { QuickStats, QuickStatsSkeleton } from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -150,7 +146,6 @@ export default function Admins() {
   const adminRoleCount = admins.filter(
     (admin) => admin.role === "admin",
   ).length;
-  const viewerRoleCount = admins.length - adminRoleCount;
   const bannedCount = admins.filter((admin) => admin.banned).length;
   const activeSessions = admins.reduce(
     (total, admin) => total + admin.activeSessionCount,
@@ -187,31 +182,6 @@ export default function Admins() {
           ]}
         />
       )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>Role and ban split across accounts.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-2">
-          <BarBreakdown
-            title="Accounts by role"
-            items={[
-              { label: "Admins", value: adminRoleCount },
-              { label: "Viewers", value: viewerRoleCount },
-            ]}
-            emptyLabel="No admin accounts yet."
-          />
-          <BarBreakdown
-            title="Accounts by status"
-            items={[
-              { label: "Active", value: admins.length - bannedCount },
-              { label: "Banned", value: bannedCount },
-            ]}
-            emptyLabel="No admin accounts yet."
-          />
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>
