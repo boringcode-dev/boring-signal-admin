@@ -40,6 +40,11 @@ import type { SourceHealthDto } from "@shared/reads";
 
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  BarBreakdown,
+  QuickStats,
+  QuickStatsSkeleton,
+} from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -361,6 +366,13 @@ export default function Feeds() {
     });
   }
 
+  const enabledCount = feeds.filter((feed) => feed.enabled).length;
+  const pausedCount = feeds.length - enabledCount;
+  const categoryAssignments = categories.reduce(
+    (total, category) => total + category.sources.length,
+    0,
+  );
+
   const allSelected =
     feeds.length > 0 && feeds.every((feed) => selected.has(feed.id));
 
@@ -394,6 +406,59 @@ export default function Feeds() {
           </>
         }
       />
+
+      {feedsQuery.isPending ? (
+        <QuickStatsSkeleton />
+      ) : (
+        <QuickStats
+          stats={[
+            {
+              label: "Custom feeds",
+              value: feeds.length,
+              hint: `${cap} slot cap`,
+            },
+            { label: "Enabled", value: enabledCount, tone: "success" },
+            {
+              label: "Paused",
+              value: pausedCount,
+              tone: pausedCount > 0 ? "warning" : "default",
+            },
+            {
+              label: "Categories",
+              value: categories.length,
+              hint: `${categoryAssignments} source assignments`,
+            },
+          ]}
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick report</CardTitle>
+          <CardDescription>
+            How the configured sources are grouped and enabled.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6 lg:grid-cols-2">
+          <BarBreakdown
+            title="Sources per category"
+            items={categories.map((category) => ({
+              label: category.name,
+              value: category.sources.length,
+            }))}
+            emptyLabel="No categories yet."
+            limit={8}
+          />
+          <BarBreakdown
+            title="Custom feeds by state"
+            items={[
+              { label: "Enabled", value: enabledCount },
+              { label: "Paused", value: pausedCount },
+            ]}
+            emptyLabel="No custom feeds yet."
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

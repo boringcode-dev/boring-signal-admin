@@ -4,18 +4,32 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
 import type {
+  DashboardSummary,
   ItemDto,
   ItemPage,
   ItemSort,
   SourceHealthDto,
+  TrendsDto,
 } from "@shared/reads";
 
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  BarBreakdown,
+  QuickStats,
+  QuickStatsSkeleton,
+  SparkBars,
+} from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -70,6 +84,16 @@ export default function Items() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: () => apiFetch<SourceHealthDto[]>("/sources"),
+  });
+
+  const summary = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: () => apiFetch<DashboardSummary>("/dashboard"),
+  });
+
+  const trends = useQuery({
+    queryKey: ["trends", 30],
+    queryFn: () => apiFetch<TrendsDto>("/trends?days=30"),
   });
 
   const items = useQuery({
@@ -156,6 +180,71 @@ export default function Items() {
           </>
         }
       />
+
+      {items.isPending ? (
+        <QuickStatsSkeleton />
+      ) : (
+        <QuickStats
+          stats={[
+            {
+              label: "Stored items",
+              value: summary.data?.itemsTotal.toLocaleString() ?? "—",
+              hint:
+                summary.data != null
+                  ? `${summary.data.feedsEnabled} feeds enabled`
+                  : "summary unavailable",
+            },
+            {
+              label: "Sources",
+              value: sources.data?.length ?? "—",
+              hint: "built-in and custom",
+            },
+            {
+              label: "On this page",
+              value: data?.items.length ?? 0,
+              hint: filtered
+                ? `matching filters · page ${page}`
+                : `page ${page}`,
+            },
+            {
+              label: "Ingested (30 days)",
+              value: trends.data?.itemsTotal.toLocaleString() ?? "—",
+              hint: trends.data
+                ? `${trends.data.sources.length} contributing sources`
+                : "trends unavailable",
+            },
+          ]}
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick report</CardTitle>
+          <CardDescription>
+            Ingestion across the last 30 days. The table below applies its own
+            filters.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6 lg:grid-cols-2">
+          <BarBreakdown
+            title="Items by source (30 days)"
+            items={(trends.data?.sources ?? []).map((source) => ({
+              label: source.label,
+              value: source.total,
+            }))}
+            emptyLabel="No items in this window."
+            limit={10}
+          />
+          <SparkBars
+            title="Items per day (30 days)"
+            points={(trends.data?.daily ?? []).map((day) => ({
+              label: day.date,
+              value: day.total,
+            }))}
+            summary={`${trends.data?.itemsTotal.toLocaleString() ?? 0} items ingested over ${trends.data?.days ?? 30} days`}
+          />
+        </CardContent>
+      </Card>
 
       <div className="rounded-xl border bg-card p-4 shadow-sm">
         <ItemsFilterForm

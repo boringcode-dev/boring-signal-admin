@@ -1,11 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileText } from "lucide-react";
 
-import type { DigestDto } from "@shared/reads";
+import type { DigestDto, TrendsDto } from "@shared/reads";
 
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  QuickStats,
+  QuickStatsSkeleton,
+  SparkBars,
+} from "@/components/quick-stats";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -94,6 +99,30 @@ export default function Digests() {
     queryFn: () => apiFetch<DigestDto[]>("/digests?limit=25&offset=0"),
   });
 
+  const trends = useQuery({
+    queryKey: ["trends", 30],
+    queryFn: () => apiFetch<TrendsDto>("/trends?days=30"),
+  });
+
+  const loaded = digests.data ?? [];
+  const bulletCounts = loaded.map(
+    (digest) => readDigestBody(digest.body).bullets.length,
+  );
+  const averageBullets =
+    bulletCounts.length > 0
+      ? (
+          bulletCounts.reduce((total, count) => total + count, 0) /
+          bulletCounts.length
+        ).toFixed(1)
+      : "—";
+  const latest = loaded[0];
+  const latestWindowHours = latest
+    ? Math.round(
+        (Date.parse(latest.windowEnd) - Date.parse(latest.windowStart)) /
+          3_600_000,
+      )
+    : null;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -118,6 +147,54 @@ export default function Digests() {
           </>
         }
       />
+
+      {digests.isPending ? (
+        <QuickStatsSkeleton />
+      ) : (
+        <QuickStats
+          stats={[
+            {
+              label: "Briefings loaded",
+              value: loaded.length,
+              hint: "newest first, up to 25",
+            },
+            {
+              label: "Generated (30 days)",
+              value: trends.data?.digestsTotal.toLocaleString() ?? "—",
+              hint: "from the trends window",
+            },
+            {
+              label: "Avg bullets",
+              value: averageBullets,
+              hint: "per briefing on this page",
+            },
+            {
+              label: "Latest window",
+              value: latestWindowHours != null ? `${latestWindowHours} h` : "—",
+              hint: latest ? formatDateTime(latest.createdAt) : undefined,
+            },
+          ]}
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick report</CardTitle>
+          <CardDescription>
+            Briefing cadence across the last 30 days.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <SparkBars
+            title="Briefings per day (30 days)"
+            points={(trends.data?.digestCadence ?? []).map((day) => ({
+              label: day.date,
+              value: day.count,
+            }))}
+            summary={`${trends.data?.digestsTotal.toLocaleString() ?? 0} briefings generated over ${trends.data?.days ?? 30} days`}
+          />
+        </CardContent>
+      </Card>
 
       {digests.isPending ? (
         <div className="space-y-4">

@@ -8,6 +8,11 @@ import type { AuditLogResponse } from "@shared/audit";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  BarBreakdown,
+  QuickStats,
+  QuickStatsSkeleton,
+} from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -132,6 +137,19 @@ export default function Activity() {
     );
   }, [entries]);
 
+  const actionCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of entries) {
+      counts.set(entry.action, (counts.get(entry.action) ?? 0) + 1);
+    }
+    return counts;
+  }, [entries]);
+  const actorCount = useMemo(
+    () => new Set(entries.map((entry) => entry.actorEmail)).size,
+    [entries],
+  );
+  const newest = entries[0];
+
   function applyFilters(next: FilterDraft) {
     const params = new URLSearchParams();
     if (next.action) params.set("action", next.action);
@@ -159,6 +177,47 @@ export default function Activity() {
           </Badge>
         }
       />
+
+      {audit.isPending ? (
+        <QuickStatsSkeleton />
+      ) : (
+        <QuickStats
+          stats={[
+            {
+              label: "Matching entries",
+              value: entries.length,
+              hint: filtered ? "filters applied" : "latest 100",
+            },
+            { label: "Actions", value: actionCounts.size },
+            { label: "Actors", value: actorCount },
+            {
+              label: "Newest action",
+              value: newest ? actionLabel(newest.action) : "—",
+              hint: newest ? formatDateTime(newest.createdAt) : undefined,
+            },
+          ]}
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick report</CardTitle>
+          <CardDescription>
+            What the matching entries consist of.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BarBreakdown
+            title="Entries by action"
+            items={[...actionCounts].map(([action, value]) => ({
+              label: actionLabel(action),
+              value,
+            }))}
+            emptyLabel="No entries match these filters."
+            limit={10}
+          />
+        </CardContent>
+      </Card>
 
       <div className="rounded-xl border bg-card p-4 shadow-sm">
         <FilterForm

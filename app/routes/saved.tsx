@@ -15,6 +15,11 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  BarBreakdown,
+  QuickStats,
+  QuickStatsSkeleton,
+} from "@/components/quick-stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -59,6 +64,16 @@ export default function Saved() {
 
   const savedDays = retention.data?.days ?? null;
   const daysValue = daysInput ?? (savedDays === null ? "" : String(savedDays));
+
+  const usageRows = usage.data ?? [];
+  const archivedArticles = usageRows.reduce(
+    (total, row) => total + row.articleCount,
+    0,
+  );
+  const storedBytes = usageRows.reduce(
+    (total, row) => total + row.totalBytes,
+    0,
+  );
 
   const saveRetention = useMutation({
     mutationFn: (days: number) =>
@@ -147,6 +162,64 @@ export default function Saved() {
           </a>
         }
       />
+
+      {usage.isPending ? (
+        <QuickStatsSkeleton />
+      ) : (
+        <QuickStats
+          stats={[
+            {
+              label: "Client keys",
+              value: usageRows.length,
+              hint: "read-later identities",
+            },
+            {
+              label: "Archived articles",
+              value: archivedArticles.toLocaleString(),
+              hint: "stored offline copies",
+            },
+            {
+              label: "Stored payload",
+              value: formatBytes(storedBytes),
+              hint:
+                usageRows.length > 0
+                  ? `avg ${formatBytes(Math.round(storedBytes / Math.max(1, archivedArticles)))}/article`
+                  : "no archives yet",
+            },
+            {
+              label: "Largest archive",
+              value:
+                usageRows.length > 0
+                  ? formatBytes(
+                      usageRows.reduce(
+                        (largest, row) => Math.max(largest, row.totalBytes),
+                        0,
+                      ),
+                    )
+                  : "—",
+            },
+          ]}
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick report</CardTitle>
+          <CardDescription>Where the archive bytes live.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BarBreakdown
+            title="Largest archives by key"
+            items={usageRows.map((row) => ({
+              label: row.maskedKey,
+              value: row.totalBytes,
+            }))}
+            emptyLabel="No archived articles yet."
+            formatValue={formatBytes}
+            limit={8}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
