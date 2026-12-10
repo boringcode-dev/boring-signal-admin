@@ -154,25 +154,77 @@ interface AuditRow {
 
 export interface AuditListParams {
   limit: number;
+  /** Exact action name. */
   action?: string;
+  /** Case-insensitive substring of the actor email. */
+  actor?: string;
+  /** Case-insensitive substring of target, action, or actor email. */
+  q?: string;
+  /** Inclusive lower bound on created_at, ISO 8601. */
+  from?: string;
+  /** Upper bound on created_at, ISO 8601. */
+  to?: string;
+  /** Date-only upper bounds exclude the midnight after the selected day. */
+  toExclusive?: boolean;
 }
 
-/** SQL for one page of the trail, newest first. The action filter is bound,
- * never interpolated. */
+/** A bound LIKE pattern for a case-insensitive "contains" match. Backslashes,
+ * percent signs, and underscores in user input match literally. */
+export function auditLikePattern(value: string): string {
+  return `%${value.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/** SQL for one page of the trail, newest first. Every filter is bound, never
+ * interpolated. */
 export function auditListStatement({
   limit,
   action,
+  actor,
+  q,
+  from,
+  to,
+  toExclusive = false,
 }: AuditListParams): AuditStatement {
+  const conditions: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (action) {
+    conditions.push("action = ?");
+    params.push(action);
+  }
+  if (actor) {
+    conditions.push(`lower(actor_email) LIKE ? ESCAPE '\\'`);
+    params.push(auditLikePattern(actor));
+  }
+  if (q) {
+    const pattern = auditLikePattern(q);
+    conditions.push(
+      `(lower(coalesce(target, '')) LIKE ? ESCAPE '\\'
+        OR lower(action) LIKE ? ESCAPE '\\'
+        OR lower(actor_email) LIKE ? ESCAPE '\\')`,
+    );
+    params.push(pattern, pattern, pattern);
+  }
+  if (from) {
+    conditions.push("created_at >= ?");
+    params.push(from);
+  }
+  if (to) {
+    conditions.push(toExclusive ? "created_at < ?" : "created_at <= ?");
+    params.push(to);
+  }
+
+  params.push(limit);
   return {
     sql: `
       SELECT id, actor_user_id, actor_email, action, target,
              before_json, after_json, ip, user_agent, created_at
       FROM audit_log
-      ${action ? "WHERE action = ?" : ""}
+      ${conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""}
       ORDER BY created_at DESC, id DESC
       LIMIT ?
     `,
-    params: action ? [action, limit] : [limit],
+    params,
   };
 }
 

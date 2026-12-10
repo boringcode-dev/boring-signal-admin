@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AUDIT_ACTIONS,
+  auditLikePattern,
   auditListStatement,
   auditStatement,
   parseAuditJson,
@@ -108,6 +109,51 @@ describe("auditListStatement", () => {
 
     expect(normalize(statement.sql)).not.toContain("WHERE");
     expect(statement.params).toEqual([10]);
+  });
+
+  it("combines actor, search, action, and time-range filters", () => {
+    const statement = auditListStatement({
+      limit: 25,
+      action: "feed.add",
+      actor: "Admin@Example.com",
+      q: "feed:7",
+      from: "2026-12-01T00:00:00.000Z",
+      to: "2026-12-02T00:00:00.000Z",
+      toExclusive: true,
+    });
+    const sql = normalize(statement.sql);
+
+    expect(sql).toContain("action = ?");
+    expect(sql).toContain("lower(actor_email) LIKE ? ESCAPE '\\'");
+    expect(sql).toContain("lower(coalesce(target, '')) LIKE ? ESCAPE '\\'");
+    expect(sql).toContain("created_at >= ?");
+    expect(sql).toContain("created_at < ?");
+    expect(statement.params).toEqual([
+      "feed.add",
+      "%admin@example.com%",
+      "%feed:7%",
+      "%feed:7%",
+      "%feed:7%",
+      "2026-12-01T00:00:00.000Z",
+      "2026-12-02T00:00:00.000Z",
+      25,
+    ]);
+  });
+
+  it("keeps timestamp upper bounds inclusive", () => {
+    const statement = auditListStatement({
+      limit: 5,
+      to: "2026-12-02T00:00:00.000Z",
+    });
+
+    expect(normalize(statement.sql)).toContain("created_at <= ?");
+    expect(statement.params).toEqual(["2026-12-02T00:00:00.000Z", 5]);
+  });
+});
+
+describe("auditLikePattern", () => {
+  it("lowercases and escapes wildcards so input matches literally", () => {
+    expect(auditLikePattern("50%_off\\x")).toBe("%50\\%\\_off\\\\x%");
   });
 });
 

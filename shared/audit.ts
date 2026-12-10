@@ -21,9 +21,19 @@ export interface AuditLogEntry {
   createdAt: string;
 }
 
+/** Filters the trail supports; null fields were not applied. */
+export interface AuditLogFilters {
+  action: string | null;
+  actor: string | null;
+  q: string | null;
+  /** Inclusive lower bound, ISO 8601. */
+  from: string | null;
+  /** Upper bound: exclusive for date-only values, inclusive for timestamps. */
+  to: string | null;
+}
+
 export interface AuditLogResponse {
   entries: AuditLogEntry[];
   limit: number;
-  /** The action filter that was applied, or null when unfiltered. */
-  action: string | null;
+  filters: AuditLogFilters;
 }

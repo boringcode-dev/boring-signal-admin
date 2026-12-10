@@ -124,11 +124,13 @@ export default function TrendCharts() {
 }
 
 function TrendBody({ data }: { data: TrendsDto }) {
+  // Zero-fill every source on every day so lines and stacked areas are
+  // continuous instead of gapping on quiet days.
   const chartData: Array<Record<string, string | number>> = data.daily.map(
     (day) => {
       const row: Record<string, string | number> = { date: day.date };
-      for (const [source, count] of Object.entries(day.bySource)) {
-        row[source] = count;
+      for (const source of data.sources) {
+        row[source.source] = day.bySource[source.source] ?? 0;
       }
       return row;
     },
@@ -263,39 +265,65 @@ function TrendBody({ data }: { data: TrendsDto }) {
             No per-source activity in this window.
           </p>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {data.sources.map((source, index) => (
-              <li key={source.source} className="rounded-lg border p-3">
-                <div className="flex items-baseline justify-between gap-2">
+          <>
+            <div className="h-64 w-full text-muted-foreground">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chartData}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="currentColor"
+                    strokeOpacity={0.15}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={formatDayTick}
+                    tick={AXIS_TICK}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    width={32}
+                    tick={AXIS_TICK}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    labelFormatter={formatDayTick}
+                    contentStyle={TOOLTIP_STYLE}
+                  />
+                  {data.sources.map((source, index) => (
+                    <Line
+                      key={source.source}
+                      type="monotone"
+                      dataKey={source.source}
+                      name={source.label}
+                      stroke={seriesColor(index)}
+                      strokeWidth={1.75}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {data.sources.map((source, index) => (
+                <li key={source.source} className="flex items-center gap-1.5">
                   <span
-                    className="truncate text-sm font-medium"
-                    title={source.label}
-                  >
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: seriesColor(index) }}
+                    aria-hidden
+                  />
+                  <span className="truncate" title={source.label}>
                     {source.label}
                   </span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
+                  <span className="tabular-nums">
                     {source.total.toLocaleString()}
                   </span>
-                </div>
-                <div className="mt-2 h-10 w-full" aria-hidden>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart
-                      data={source.series.map((value, i) => ({ i, value }))}
-                    >
-                      <Line
-                        type="monotone"
-                        dataKey="value"
-                        stroke={seriesColor(index)}
-                        strokeWidth={2}
-                        dot={false}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 

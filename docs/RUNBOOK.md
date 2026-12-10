@@ -57,10 +57,12 @@ worker console instead of sending. Production fails closed.
 
 ### Optional analytics (System page)
 
-The System page can show 24-hour D1 and Queue usage from the Cloudflare
-GraphQL Analytics API. This is **optional**: with no token the page reports
-"not configured" and still shows config, table counts, bindings, and build
-metadata.
+The System page can show 24-hour D1, Queue, and Worker usage from the
+Cloudflare GraphQL Analytics API. This is **optional**: with no token the page
+reports "not configured" and still shows config, table counts, bindings, and
+build metadata. Each dataset is queried independently, so one unavailable
+metric (an under-scoped token, an account without queues) leaves the others
+populated; every row shows its own reason when it cannot be measured.
 
 Create an API token with **Account → Account Analytics → Read**, then store it
 on the Pages project:

@@ -5,7 +5,12 @@
 export interface FeedDto {
   id: number;
   url: string;
+  /** Effective display name: the manual override when set, else the feed's
+   * own title. */
   title: string;
+  /** Manually entered name, null when the feed document's own title is used.
+   * The refresh path never overwrites it. */
+  titleOverride: string | null;
   /** Homepage origin derived from the feed URL. */
   siteUrl: string;
   enabled: boolean;

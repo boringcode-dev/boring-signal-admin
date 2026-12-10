@@ -4,6 +4,7 @@ import { CheckCircle2, XCircle } from "lucide-react";
 import {
   FREE_TIER_LIMITS,
   type AnalyticsDto,
+  type AnalyticsMetric,
   type BindingHealthStatus,
   type BuildInfoDto,
   type SystemConfigDto,
@@ -251,16 +252,24 @@ function TablesCard({ tables }: { tables: TableUsageDto[] }) {
 function BudgetRow({
   label,
   observed,
+  reason,
   limit,
 }: {
   label: string;
   observed: string | null;
+  reason?: string;
   limit: string;
 }) {
   return (
     <TableRow>
       <TableCell>{label}</TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell
+        className={cn(
+          "text-right tabular-nums",
+          observed === null && "text-muted-foreground",
+        )}
+        title={observed === null ? reason : undefined}
+      >
         {observed ?? "not available"}
       </TableCell>
       <TableCell className="text-right tabular-nums text-muted-foreground">
@@ -277,12 +286,22 @@ function BudgetCard({
   analytics: AnalyticsDto;
   tables: TableUsageDto[];
 }) {
-  const usage = analytics.status === "ok" ? analytics.usage : null;
+  const usage = analytics.usage;
+  const why = (metric: AnalyticsMetric) => analytics.unavailable[metric];
+  const observed = (
+    metric: AnalyticsMetric,
+    format: (value: number) => string,
+  ): string | null => {
+    const value = usage?.[metric];
+    return value != null ? format(value) : null;
+  };
   const measuredBytes = tables.reduce(
     (total, table) => total + (table.estimatedBytes ?? 0),
     0,
   );
   const allMeasured = tables.every((table) => table.estimatedBytes !== null);
+  const partiallyUnavailable =
+    usage !== null && Object.keys(analytics.unavailable).length > 0;
 
   return (
     <Card>
@@ -305,30 +324,32 @@ function BudgetCard({
           <TableBody>
             <BudgetRow
               label="D1 rows read"
-              observed={usage ? formatNumber(usage.rowsRead) : null}
+              observed={observed("rowsRead", formatNumber)}
+              reason={why("rowsRead")}
               limit={formatNumber(FREE_TIER_LIMITS.d1RowsReadPerDay)}
             />
             <BudgetRow
               label="D1 rows written"
-              observed={usage ? formatNumber(usage.rowsWritten) : null}
+              observed={observed("rowsWritten", formatNumber)}
+              reason={why("rowsWritten")}
               limit={formatNumber(FREE_TIER_LIMITS.d1RowsWrittenPerDay)}
             />
             <BudgetRow
               label="Queue operations"
-              observed={
-                usage?.queueOperations != null
-                  ? formatNumber(usage.queueOperations)
-                  : null
-              }
+              observed={observed("queueOperations", formatNumber)}
+              reason={why("queueOperations")}
               limit={formatNumber(FREE_TIER_LIMITS.queueOperationsPerDay)}
             />
             <BudgetRow
+              label="Worker requests"
+              observed={observed("workerRequests", formatNumber)}
+              reason={why("workerRequests")}
+              limit={formatNumber(FREE_TIER_LIMITS.workerRequestsPerDay)}
+            />
+            <BudgetRow
               label="D1 storage"
-              observed={
-                usage?.storageBytes != null
-                  ? formatBytes(usage.storageBytes)
-                  : null
-              }
+              observed={observed("storageBytes", formatBytes)}
+              reason={why("storageBytes")}
               limit={formatBytes(FREE_TIER_LIMITS.d1StorageBytes)}
             />
             <BudgetRow
@@ -344,14 +365,21 @@ function BudgetCard({
         </Table>
 
         {analytics.status === "ok" ? (
-          <p className="text-xs text-muted-foreground">
-            Analytics window: {formatDateTime(analytics.window.since)} —{" "}
-            {formatDateTime(analytics.window.until)}.
-          </p>
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p>
+              Analytics window: {formatDateTime(analytics.window.since)} —{" "}
+              {formatDateTime(analytics.window.until)}.
+            </p>
+            {partiallyUnavailable ? (
+              <p>
+                Some values could not be measured; hover a row for the reason.
+              </p>
+            ) : null}
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">
             {analytics.status === "not_configured"
-              ? "Cloudflare analytics is not configured, so row and queue usage are unavailable."
+              ? "Cloudflare analytics is not configured, so row, queue, request, and storage usage are unavailable."
               : `Cloudflare analytics is unavailable: ${
                   analytics.reason ?? "unknown error"
                 }.`}{" "}

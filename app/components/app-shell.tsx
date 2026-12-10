@@ -4,7 +4,13 @@ import { Link, NavLink } from "react-router";
 
 import type { SessionUser } from "@shared/contracts";
 
+import { AppControls, ConnectionBanner } from "@/components/app-status";
 import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  useAppUpdate,
+  useInstallPrompt,
+  useOnlineStatus,
+} from "@/lib/app-status";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { NAV_GROUPS, type NavGroup } from "@/lib/navigation";
@@ -20,6 +26,9 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const online = useOnlineStatus();
+  const update = useAppUpdate();
+  const install = useInstallPrompt();
 
   return (
     <div className="min-h-screen md:flex">
@@ -46,6 +55,13 @@ export function AppShell({
             <NavGroupSection key={group.label} group={group} />
           ))}
         </nav>
+        <AppControls
+          online={online}
+          canInstall={install.canInstall}
+          onInstall={() => void install.install()}
+          updateAvailable={update.available}
+          onUpdate={update.apply}
+        />
         <div className="border-t p-3">
           <UserRow user={user} onSignOut={onSignOut} />
         </div>
@@ -53,6 +69,11 @@ export function AppShell({
 
       <div className="min-w-0 flex-1">
         <main className="mx-auto w-full max-w-[1400px] p-5 md:p-8">
+          <ConnectionBanner
+            online={online}
+            updateAvailable={update.available}
+            onUpdate={update.apply}
+          />
           {children}
         </main>
       </div>
@@ -72,7 +93,14 @@ export function AppShell({
             />
           ))}
         </nav>
-        <div className="mt-6 border-t pt-3">
+        <AppControls
+          online={online}
+          canInstall={install.canInstall}
+          onInstall={() => void install.install()}
+          updateAvailable={update.available}
+          onUpdate={update.apply}
+        />
+        <div className="px-3 pb-3 pt-2">
           <UserRow user={user} onSignOut={onSignOut} />
         </div>
       </Sheet>

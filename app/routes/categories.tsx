@@ -23,6 +23,11 @@ import type { FeedListResponse } from "@shared/feeds";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
+import {
+  BarBreakdown,
+  QuickStats,
+  QuickStatsSkeleton,
+} from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,6 +69,16 @@ export default function Categories() {
   const categories = categoriesQuery.data?.categories ?? [];
   const feedTitles = new Map(
     (feedsQuery.data?.feeds ?? []).map((feed) => [feed.id, feed.title]),
+  );
+
+  const totalSources =
+    BUILTIN_SOURCES.length + (feedsQuery.data?.feeds.length ?? 0);
+  const taggedSources = new Set(
+    categories.flatMap((category) => category.sources),
+  ).size;
+  const assignments = categories.reduce(
+    (total, category) => total + category.sources.length,
+    0,
   );
 
   const [name, setName] = useState("");
@@ -150,6 +165,56 @@ export default function Categories() {
         title="Categories"
         description="Free-text interest groups for the built-in sources and custom feeds. Users pick interests in the app's Settings to narrow the feed picker."
       />
+
+      {categoriesQuery.isPending ? (
+        <QuickStatsSkeleton />
+      ) : (
+        <QuickStats
+          stats={[
+            {
+              label: "Categories",
+              value: categories.length,
+              hint: `${assignments} assignments`,
+            },
+            {
+              label: "Tagged sources",
+              value: taggedSources,
+              hint: `${totalSources} available`,
+            },
+            {
+              label: "Untagged sources",
+              value: Math.max(0, totalSources - taggedSources),
+              tone: totalSources - taggedSources > 0 ? "warning" : "success",
+            },
+            {
+              label: "Avg sources per category",
+              value:
+                categories.length > 0
+                  ? (assignments / categories.length).toFixed(1)
+                  : "—",
+            },
+          ]}
+        />
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick report</CardTitle>
+          <CardDescription>
+            How many sources each category groups.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BarBreakdown
+            title="Sources per category"
+            items={categories.map((category) => ({
+              label: category.name,
+              value: category.sources.length,
+            }))}
+            emptyLabel="No categories yet."
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

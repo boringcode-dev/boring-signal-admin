@@ -8,3 +8,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Build identifier injected by vite.config.ts (GitHub SHA in CI). */
+declare const __APP_VERSION__: string;

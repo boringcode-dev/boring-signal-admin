@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS feeds (
   id INTEGER PRIMARY KEY,
   url TEXT NOT NULL,
   title TEXT,
+  title_override TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
