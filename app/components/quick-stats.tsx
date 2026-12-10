@@ -1,6 +1,17 @@
 // Compact, dependency-free statistics for page summaries. Deliberately not
 // Recharts: these render on every page and must not pull the chart bundle.
 
+import { ChevronDown } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 export interface QuickStat {
@@ -89,6 +100,7 @@ export function BarBreakdown({
   emptyLabel = "No data yet.",
   formatValue = (value: number) => value.toLocaleString(),
   limit,
+  columns = 1,
 }: {
   title: string;
   items: BarItem[];
@@ -96,6 +108,8 @@ export function BarBreakdown({
   formatValue?: (value: number) => string;
   /** Show only the largest N items. */
   limit?: number;
+  /** Lay the bars out in one or two columns (two only on wider screens). */
+  columns?: 1 | 2;
 }) {
   const sorted = [...items].sort((a, b) => b.value - a.value);
   const visible = limit ? sorted.slice(0, limit) : sorted;
@@ -110,7 +124,13 @@ export function BarBreakdown({
       {visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">{emptyLabel}</p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul
+          className={cn(
+            columns === 2
+              ? "grid gap-x-8 gap-y-1.5 sm:grid-cols-2"
+              : "space-y-1.5",
+          )}
+        >
           {visible.map((item) => (
             <li
               key={item.label}
@@ -204,5 +224,84 @@ export function SparkBars({
         </>
       )}
     </section>
+  );
+}
+
+const REPORT_STATE_PREFIX = "signal-admin-report:";
+
+function readCollapsed(id: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      window.localStorage.getItem(REPORT_STATE_PREFIX + id) === "collapsed"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A report panel with an expand/collapse control. The state is remembered per
+ * panel in localStorage, so a collapsed report stays collapsed across visits.
+ */
+export function ReportCard({
+  id,
+  title,
+  description,
+  children,
+}: {
+  /** Stable key under which the collapsed state is stored. */
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(id));
+  const bodyId = `report-${id}`;
+
+  function toggle() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(
+        REPORT_STATE_PREFIX + id,
+        next ? "collapsed" : "open",
+      );
+    } catch {
+      // Private mode or a full quota; the panel still toggles this visit.
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="space-y-1.5">
+          <CardTitle>{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8 shrink-0"
+          onClick={toggle}
+          aria-expanded={!collapsed}
+          aria-controls={bodyId}
+          aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
+          title={collapsed ? "Expand" : "Collapse"}
+        >
+          <ChevronDown
+            className={cn(
+              "size-4 transition-transform",
+              collapsed && "-rotate-90",
+            )}
+            aria-hidden
+          />
+        </Button>
+      </CardHeader>
+      <CardContent id={bodyId} hidden={collapsed}>
+        {children}
+      </CardContent>
+    </Card>
   );
 }

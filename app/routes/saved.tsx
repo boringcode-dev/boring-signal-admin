@@ -19,6 +19,7 @@ import {
   BarBreakdown,
   QuickStats,
   QuickStatsSkeleton,
+  ReportCard,
 } from "@/components/quick-stats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -202,24 +203,22 @@ export default function Saved() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>Where the archive bytes live.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <BarBreakdown
-            title="Largest archives by key"
-            items={usageRows.map((row) => ({
-              label: row.maskedKey,
-              value: row.totalBytes,
-            }))}
-            emptyLabel="No archived articles yet."
-            formatValue={formatBytes}
-            limit={8}
-          />
-        </CardContent>
-      </Card>
+      <ReportCard
+        id="saved-archives"
+        title="Quick report"
+        description="Where the archive bytes live."
+      >
+        <BarBreakdown
+          title="Largest archives by key"
+          items={usageRows.map((row) => ({
+            label: row.maskedKey,
+            value: row.totalBytes,
+          }))}
+          emptyLabel="No archived articles yet."
+          formatValue={formatBytes}
+          limit={8}
+        />
+      </ReportCard>
 
       <Card>
         <CardHeader>

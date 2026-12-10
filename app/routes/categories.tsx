@@ -27,6 +27,7 @@ import {
   BarBreakdown,
   QuickStats,
   QuickStatsSkeleton,
+  ReportCard,
 } from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -197,24 +198,21 @@ export default function Categories() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>
-            How many sources each category groups.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <BarBreakdown
-            title="Sources per category"
-            items={categories.map((category) => ({
-              label: category.name,
-              value: category.sources.length,
-            }))}
-            emptyLabel="No categories yet."
-          />
-        </CardContent>
-      </Card>
+      <ReportCard
+        id="categories-sources"
+        title="Quick report"
+        description="How many sources each category groups."
+      >
+        <BarBreakdown
+          title="Sources per category"
+          items={categories.map((category) => ({
+            label: category.name,
+            value: category.sources.length,
+          }))}
+          emptyLabel="No categories yet."
+          columns={2}
+        />
+      </ReportCard>
 
       <Card>
         <CardHeader>

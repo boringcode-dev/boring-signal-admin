@@ -19,17 +19,12 @@ import {
   BarBreakdown,
   QuickStats,
   QuickStatsSkeleton,
+  ReportCard,
   SparkBars,
 } from "@/components/quick-stats";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -217,15 +212,12 @@ export default function Items() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick report</CardTitle>
-          <CardDescription>
-            Ingestion across the last 30 days. The table below applies its own
-            filters.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-2">
+      <ReportCard
+        id="items-ingestion"
+        title="Quick report"
+        description="Ingestion across the last 30 days. The table below applies its own filters."
+      >
+        <div className="space-y-6">
           <BarBreakdown
             title="Items by source (30 days)"
             items={(trends.data?.sources ?? []).map((source) => ({
@@ -234,6 +226,7 @@ export default function Items() {
             }))}
             emptyLabel="No items in this window."
             limit={10}
+            columns={2}
           />
           <SparkBars
             title="Items per day (30 days)"
@@ -243,8 +236,8 @@ export default function Items() {
             }))}
             summary={`${trends.data?.itemsTotal.toLocaleString() ?? 0} items ingested over ${trends.data?.days ?? 30} days`}
           />
-        </CardContent>
-      </Card>
+        </div>
+      </ReportCard>
 
       <div className="rounded-xl border bg-card p-4 shadow-sm">
         <ItemsFilterForm
