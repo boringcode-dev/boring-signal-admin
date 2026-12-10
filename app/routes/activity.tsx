@@ -130,9 +130,18 @@ export default function Activity() {
 
   const entries = useMemo(() => audit.data?.entries ?? [], [audit.data]);
   const actions = useMemo(() => {
-    const seen = new Set(Object.keys(ACTION_LABELS));
-    for (const entry of entries) seen.add(entry.action);
-    return [...seen].sort((a, b) =>
+    // One option per label: feed.delete and feed.remove both read
+    // "Feed removed", and the first (current) action wins.
+    const byLabel = new Map<string, string>();
+    for (const action of Object.keys(ACTION_LABELS)) {
+      const label = actionLabel(action);
+      if (!byLabel.has(label)) byLabel.set(label, action);
+    }
+    for (const entry of entries) {
+      const label = actionLabel(entry.action);
+      if (!byLabel.has(label)) byLabel.set(label, entry.action);
+    }
+    return [...byLabel.values()].sort((a, b) =>
       actionLabel(a).localeCompare(actionLabel(b)),
     );
   }, [entries]);

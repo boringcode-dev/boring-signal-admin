@@ -53,6 +53,7 @@ export function Layout({ children }: { children: ReactNode }) {
         />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="signal. Admin" />
+        <meta name="app-version" content={__APP_VERSION__} />
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <Meta />
         <Links />

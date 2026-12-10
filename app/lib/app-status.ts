@@ -1,17 +1,16 @@
 // Connection and deployment-status hooks for the shell.
 //
-// The update check compares the entry bundle this page loaded with the one
-// the live index.html references. Every deploy rewrites Vite's content hashes
-// (index.html is always fetched fresh), so a different entry hash means a new
-// build is live — no server-side version variable or build metadata needed.
+// The update check compares the build version this page loaded with the one
+// the live index.html carries. vite.config.ts stamps the commit SHA into both
+// the bundle and the served shell (index.html is fetched fresh), so a
+// different value means a new deploy is live.
 
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-const ENTRY_PRELOAD =
-  'link[rel="modulepreload"][href*="/assets/entry.client-"]';
+const VERSION_META = 'meta[name="app-version"]';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -26,32 +25,27 @@ function isStandalone(): boolean {
   return Boolean(displayMode) || iosStandalone === true;
 }
 
-function loadedEntryHref(): string | null {
-  if (typeof document === "undefined") return null;
+function metaVersion(document: Document): string | null {
   return (
-    document
-      .querySelector<HTMLLinkElement>(ENTRY_PRELOAD)
-      ?.getAttribute("href") ?? null
+    document.querySelector(VERSION_META)?.getAttribute("content")?.trim() ||
+    null
   );
 }
 
 async function checkForUpdate(): Promise<boolean> {
-  const loaded = loadedEntryHref();
+  if (typeof document === "undefined") return false;
+  const loaded = metaVersion(document);
   if (!loaded) return false;
 
   try {
     const response = await fetch("/index.html", { cache: "no-store" });
     if (!response.ok) return false;
     const html = await response.text();
-    const live = new DOMParser()
-      .parseFromString(html, "text/html")
-      .querySelector<HTMLLinkElement>(ENTRY_PRELOAD)
-      ?.getAttribute("href");
-    if (!live) return false;
-    return (
-      new URL(live, window.location.origin).href !==
-      new URL(loaded, window.location.origin).href
+    const live = metaVersion(
+      new DOMParser().parseFromString(html, "text/html"),
     );
+    if (!live) return false;
+    return live !== loaded;
   } catch {
     // Offline or transient failure: the next interval/focus retries.
     return false;
