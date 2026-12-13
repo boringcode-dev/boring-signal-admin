@@ -6,7 +6,7 @@ import {
   buildBuildInfo,
   buildSystemConfig,
 } from "../functions/server/system";
-import { getTableUsage } from "../functions/server/d1-system";
+import { getSummaryStats, getTableUsage } from "../functions/server/d1-system";
 import {
   loadAnalytics,
   type AnalyticsFetcher,
@@ -189,6 +189,70 @@ describe("getTableUsage", () => {
   });
 });
 
+/** D1 stand-in for the grouped summary-stats query. */
+function summaryDb(rows: unknown[]) {
+  const queries: string[] = [];
+  const db = {
+    prepare(sql: string) {
+      queries.push(sql);
+      return {
+        bind: () => ({ all: async () => ({ results: rows }) }),
+      };
+    },
+  } as unknown as D1Database;
+  return { db, queries };
+}
+
+describe("getSummaryStats", () => {
+  it("aggregates totals, freshness, models, and the date range", async () => {
+    const { db, queries } = summaryDb([
+      {
+        model: "@cf/google/gemma-4-26b-a4b-it",
+        total: 5,
+        fresh: 3,
+        oldest: "2026-12-01T00:00:00.000Z",
+        newest: "2026-12-13T10:00:00.000Z",
+      },
+      {
+        model: "@cf/meta/llama-3.2-3b-instruct",
+        total: 2,
+        fresh: 0,
+        oldest: "2026-11-01T00:00:00.000Z",
+        newest: "2026-12-05T00:00:00.000Z",
+      },
+    ]);
+
+    const stats = await getSummaryStats(db, NOW);
+
+    expect(queries[0]).toContain("FROM item_summaries");
+    expect(queries[0]).toContain("GROUP BY model");
+    expect(stats).toEqual({
+      total: 7,
+      fresh: 3,
+      stale: 4,
+      models: [
+        { model: "@cf/google/gemma-4-26b-a4b-it", count: 5 },
+        { model: "@cf/meta/llama-3.2-3b-instruct", count: 2 },
+      ],
+      oldestAt: "2026-11-01T00:00:00.000Z",
+      newestAt: "2026-12-13T10:00:00.000Z",
+    });
+  });
+
+  it("returns zeros and nulls when no summaries exist", async () => {
+    const { db } = summaryDb([]);
+
+    await expect(getSummaryStats(db, NOW)).resolves.toEqual({
+      total: 0,
+      fresh: 0,
+      stale: 0,
+      models: [],
+      oldestAt: null,
+      newestAt: null,
+    });
+  });
+});
+
 const ANALYTICS_ENV = {
   CLOUDFLARE_ACCOUNT_ID: "account-id",
   CF_ANALYTICS_API_TOKEN: "read-token",
@@ -218,6 +282,9 @@ const queuePayload = (billableOperations: number) =>
 
 const workerPayload = (requests: number) =>
   account({ workersInvocationsAdaptive: [{ sum: { requests } }] });
+
+const aiPayload = (totalNeurons: number) =>
+  account({ aiInferenceAdaptiveGroups: [{ sum: { totalNeurons } }] });
 
 /** Answers each dataset query from the payload registered for it, keyed by
  * a substring of the query text. */
@@ -259,6 +326,7 @@ describe("loadAnalytics", () => {
     expect(result.reason).toContain("token");
     expect(result.unavailable.rowsRead).toContain("token");
     expect(result.unavailable.workerRequests).toContain("token");
+    expect(result.unavailable.aiNeurons).toContain("token");
     expect(result.window.until).toBe(new Date(NOW).toISOString());
     expect(called).toBe(false);
   });
@@ -269,11 +337,12 @@ describe("loadAnalytics", () => {
       d1StorageAdaptiveGroups: storagePayload(100, 200),
       queueMessageOperationsAdaptiveGroups: queuePayload(4),
       workersInvocationsAdaptive: workerPayload(12),
+      aiInferenceAdaptiveGroups: aiPayload(706.67),
     });
 
     const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
 
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(5);
     expect(result.status).toBe("ok");
     expect(result.reason).toBeNull();
     expect(result.usage).toEqual({
@@ -282,6 +351,7 @@ describe("loadAnalytics", () => {
       storageBytes: 300,
       queueOperations: 4,
       workerRequests: 12,
+      aiNeurons: 706.67,
     });
     expect(result.unavailable).toEqual({});
   });
@@ -292,6 +362,7 @@ describe("loadAnalytics", () => {
       d1StorageAdaptiveGroups: storagePayload(100),
       queueMessageOperationsAdaptiveGroups: queuePayload(4),
       workersInvocationsAdaptive: workerPayload(12),
+      aiInferenceAdaptiveGroups: aiPayload(10),
     });
 
     const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
@@ -303,6 +374,7 @@ describe("loadAnalytics", () => {
       storageBytes: 100,
       queueOperations: 4,
       workerRequests: 12,
+      aiNeurons: 10,
     });
     expect(result.unavailable.rowsRead).toContain("unknown field");
     expect(result.unavailable.storageBytes).toBeUndefined();
@@ -315,6 +387,7 @@ describe("loadAnalytics", () => {
       d1StorageAdaptiveGroups: empty,
       queueMessageOperationsAdaptiveGroups: empty,
       workersInvocationsAdaptive: empty,
+      aiInferenceAdaptiveGroups: empty,
     });
 
     const result = await loadAnalytics(ANALYTICS_ENV, NOW, fetcher);
@@ -326,6 +399,7 @@ describe("loadAnalytics", () => {
       storageBytes: null,
       queueOperations: 0,
       workerRequests: 0,
+      aiNeurons: 0,
     });
     expect(result.unavailable.storageBytes).toContain("no rows");
   });

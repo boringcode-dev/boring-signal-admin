@@ -3,9 +3,11 @@
 // column-length sums are limited to the small tables (feeds, digests,
 // saved_articles, item_summaries).
 
+import { SUMMARY_MAX_AGE_MS } from "@shared/reads";
 import type {
   BindingHealthDto,
   BindingHealthStatus,
+  SummaryStatsDto,
   TableUsageDto,
 } from "@shared/system";
 
@@ -112,4 +114,56 @@ export async function getTableUsage(db: D1Database): Promise<TableUsageDto[]> {
       countSource: "counter",
     },
   ];
+}
+
+interface SummaryGroupRow {
+  model: string;
+  total: number;
+  fresh: number;
+  oldest: string | null;
+  newest: string | null;
+}
+
+/**
+ * Aggregates the small item_summaries table: totals, freshness against the
+ * same seven-day window the items read model uses, model mix, and the
+ * generation date range.
+ */
+export async function getSummaryStats(
+  db: D1Database,
+  nowMs: number,
+): Promise<SummaryStatsDto> {
+  const cutoff = new Date(nowMs - SUMMARY_MAX_AGE_MS).toISOString();
+  const { results } = await db
+    .prepare(
+      `SELECT model,
+              COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS fresh,
+              MIN(created_at) AS oldest,
+              MAX(created_at) AS newest
+       FROM item_summaries
+       GROUP BY model`,
+    )
+    .bind(cutoff)
+    .all<SummaryGroupRow>();
+
+  let total = 0;
+  let fresh = 0;
+  let oldestAt: string | null = null;
+  let newestAt: string | null = null;
+  const models: { model: string; count: number }[] = [];
+
+  for (const row of results) {
+    total += row.total;
+    fresh += row.fresh;
+    models.push({ model: row.model, count: row.total });
+    if (row.oldest !== null && (oldestAt === null || row.oldest < oldestAt)) {
+      oldestAt = row.oldest;
+    }
+    if (row.newest !== null && (newestAt === null || row.newest > newestAt)) {
+      newestAt = row.newest;
+    }
+  }
+
+  return { total, fresh, stale: total - fresh, models, oldestAt, newestAt };
 }
