@@ -14,8 +14,6 @@ import {
   DEFAULT_MAX_STALENESS_MS_FALLBACK,
 } from "./health";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export interface ConfigEnv {
   BETTER_AUTH_URL: string;
   ENVIRONMENT?: string;
@@ -58,18 +56,5 @@ export function buildBuildInfo(env: BuildEnv): BuildInfoDto {
     branch: present(env.CF_PAGES_BRANCH),
     url: present(env.CF_PAGES_URL),
     builtAt: present(env.CF_PAGES_COMMIT_TIME),
-  };
-}
-
-export interface AnalyticsWindow {
-  since: string;
-  until: string;
-}
-
-/** Fixed 24-hour analytics window ending at `nowMs`. */
-export function analyticsWindow(nowMs: number): AnalyticsWindow {
-  return {
-    since: new Date(nowMs - DAY_MS).toISOString(),
-    until: new Date(nowMs).toISOString(),
   };
 }

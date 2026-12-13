@@ -25,5 +25,6 @@ database_id = "0351fab6-5776-4454-b890-c9048e288ba7"
 [vars]
 CLOUDFLARE_ACCOUNT_ID = "b4bfdf5e220d6c0b22e39b54f8b59c96"
 
-# Secret (set with `wrangler secret put ... --config workers/alerts/wrangler.toml`):
-#   EMAIL_API_TOKEN  Cloudflare API token with Email Sending permission
+# Secrets (set with `wrangler secret put ... --config workers/alerts/wrangler.toml`):
+#   EMAIL_API_TOKEN           Cloudflare API token with Email Sending permission
+#   CF_ANALYTICS_API_TOKEN    Account Analytics: Read, for free-tier budget alerts

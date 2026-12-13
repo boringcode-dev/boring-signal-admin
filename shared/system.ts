@@ -99,6 +99,11 @@ export interface SummaryStatsDto {
   newestAt: string | null;
 }
 
+/** Percentage of any free-tier limit at which admins are alerted. */
+export interface BudgetAlertDto {
+  thresholdPct: number;
+}
+
 export interface SystemOverviewDto {
   config: SystemConfigDto;
   tables: TableUsageDto[];
@@ -106,6 +111,22 @@ export interface SystemOverviewDto {
   bindings: BindingHealthDto;
   build: BuildInfoDto;
   analytics: AnalyticsDto;
+  budgetAlert: BudgetAlertDto;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface AnalyticsWindow {
+  since: string;
+  until: string;
+}
+
+/** Fixed 24-hour analytics window ending at `nowMs`. */
+export function analyticsWindow(nowMs: number): AnalyticsWindow {
+  return {
+    since: new Date(nowMs - DAY_MS).toISOString(),
+    until: new Date(nowMs).toISOString(),
+  };
 }
 
 /** Cloudflare free-tier limits this project is designed around

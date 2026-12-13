@@ -235,6 +235,7 @@ describe("AUDIT_ACTIONS", () => {
       "refresh",
       "saved.purge",
       "saved.retention_run",
+      "system.budget_alert",
       "admin.invite",
       "admin.role",
       "admin.ban",

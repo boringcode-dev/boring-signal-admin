@@ -7,4 +7,6 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID: string;
   /** Scoped API token with Email Sending permission. */
   EMAIL_API_TOKEN?: string;
+  /** Read-scoped token (Account Analytics: Read) for the budget check. */
+  CF_ANALYTICS_API_TOKEN?: string;
 }

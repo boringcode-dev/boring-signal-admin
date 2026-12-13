@@ -97,15 +97,58 @@ export function renderOtpHtml(to: string, otp: string): string {
 </html>`;
 }
 
+export interface TransactionalEmail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
 /**
- * Sends the one-time sign-in code through Cloudflare Email Sending's REST API.
- * Pages Functions cannot bind `send_email`, so the transport uses an API token
- * with Email Sending permission. Swapping providers (e.g. Resend) means
- * changing this function only: auth logic does not see the transport.
+ * Sends one message through Cloudflare Email Sending's REST API. Pages
+ * Functions cannot bind `send_email`, so the transport uses an API token with
+ * Email Sending permission. Swapping providers (e.g. Resend) means changing
+ * this function only: callers do not see the transport.
  *
  * Cloudflare's free plan only delivers to verified destination addresses, so
  * a new admin must be verified in the dashboard before their first login.
  */
+export async function sendTransactionalEmail(
+  env: Bindings,
+  email: TransactionalEmail,
+): Promise<void> {
+  if (!env.EMAIL_API_TOKEN) {
+    throw new Error("EMAIL_API_TOKEN is not configured");
+  }
+
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/email/sending/send`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.EMAIL_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        to: email.to,
+        from: FROM,
+        reply_to: REPLY_TO,
+        subject: email.subject,
+        text: email.text,
+        html: email.html,
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(
+      `email send failed (${response.status}): ${detail.slice(0, 300)}`,
+    );
+  }
+}
+
+/** Sends the one-time sign-in code; auth logic does not see the transport. */
 export async function sendOtpEmail(
   env: Bindings,
   to: string,
@@ -133,29 +176,10 @@ export async function sendOtpEmail(
     throw new Error("EMAIL_API_TOKEN is not configured");
   }
 
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/email/sending/send`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${env.EMAIL_API_TOKEN}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        to,
-        from: FROM,
-        reply_to: REPLY_TO,
-        subject: SUBJECT,
-        text,
-        html: renderOtpHtml(to, otp),
-      }),
-    },
-  );
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(
-      `email send failed (${response.status}): ${detail.slice(0, 300)}`,
-    );
-  }
+  await sendTransactionalEmail(env, {
+    to,
+    subject: SUBJECT,
+    text,
+    html: renderOtpHtml(to, otp),
+  });
 }
