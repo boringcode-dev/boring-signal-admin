@@ -1,8 +1,9 @@
 // Read-only DTOs shared by the SPA and the Pages Function.
 //
-// Types only: importing a type costs nothing at runtime, so the client bundle
-// never pulls server code. The shapes mirror functions/server/d1-read.ts and
-// the boring-signal D1 schema.
+// Almost types only: importing a type costs nothing at runtime, so the client
+// bundle never pulls server code. The one runtime value is
+// SUMMARY_MAX_AGE_MS, needed by both sides. The shapes mirror
+// functions/server/d1-read.ts and the boring-signal D1 schema.
 
 /** Classification of a stored refresh failure (see health.ts). */
 export type SourceErrorKind =
@@ -59,6 +60,21 @@ export const ITEM_SORT_VALUES = ["recency", "score"] as const;
 
 export type ItemSort = (typeof ITEM_SORT_VALUES)[number];
 
+/**
+ * boring-signal's summary freshness window, mirrored from its
+ * core/summarize.ts (SUMMARY_MAX_AGE_MS). Kept in sync manually; both the
+ * read layer and the item sheet need it.
+ */
+export const SUMMARY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface ItemAiSummaryDto {
+  markdown: string;
+  model: string;
+  generatedAt: string;
+  /** Within the seven-day window at read time. */
+  fresh: boolean;
+}
+
 export interface ItemDto {
   id: number;
   source: string;
@@ -72,6 +88,8 @@ export interface ItemDto {
   publishedAt: string | null;
   firstSeenAt: string | null;
   sourceRank: number | null;
+  /** Stored AI summary keyed by the item's URL; null when none exists. */
+  aiSummary: ItemAiSummaryDto | null;
 }
 
 export interface ItemPage {

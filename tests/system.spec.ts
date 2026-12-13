@@ -95,6 +95,7 @@ interface TableRows {
   feeds: { total: number; bytes: number };
   digests: { total: number; bytes: number };
   saved: { total: number; bytes: number };
+  summaries: { total: number; bytes: number };
   items: { value: number };
 }
 
@@ -111,6 +112,7 @@ function fakeSignalDb(rows: TableRows): {
           if (sql.includes("FROM feeds")) return rows.feeds;
           if (sql.includes("FROM digests")) return rows.digests;
           if (sql.includes("FROM saved_articles")) return rows.saved;
+          if (sql.includes("FROM item_summaries")) return rows.summaries;
           if (sql.includes("item_counters")) return rows.items;
           return null;
         },
@@ -125,6 +127,7 @@ describe("getTableUsage", () => {
     feeds: { total: 3, bytes: 120 },
     digests: { total: 4, bytes: 2048 },
     saved: { total: 5, bytes: 4096 },
+    summaries: { total: 6, bytes: 5120 },
     items: { value: 900 },
   };
 
@@ -148,6 +151,12 @@ describe("getTableUsage", () => {
         name: "saved_articles",
         count: 5,
         estimatedBytes: 4096,
+        countSource: "count",
+      },
+      {
+        name: "item_summaries",
+        count: 6,
+        estimatedBytes: 5120,
         countSource: "count",
       },
       {
@@ -175,8 +184,8 @@ describe("getTableUsage", () => {
     } as unknown as D1Database;
 
     const tables = await getTableUsage(emptyDb);
-    expect(tables.map((table) => table.count)).toEqual([0, 0, 0, 0]);
-    expect(tables[3]?.estimatedBytes).toBeNull();
+    expect(tables.map((table) => table.count)).toEqual([0, 0, 0, 0, 0]);
+    expect(tables[4]?.estimatedBytes).toBeNull();
   });
 });
 

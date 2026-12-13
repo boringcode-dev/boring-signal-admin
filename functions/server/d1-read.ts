@@ -4,11 +4,13 @@
 // queries mirror boring-signal's own read paths so the admin sees the same
 // rows the product does.
 
+import { SUMMARY_MAX_AGE_MS } from "@shared/reads";
 import type {
   DashboardSummary,
   DigestCadencePoint,
   DigestDto,
   DigestSummary,
+  ItemAiSummaryDto,
   ItemDto,
   ItemPage,
   ItemSort,
@@ -68,6 +70,9 @@ interface ItemRow {
   published_at: string | null;
   first_seen_at: string | null;
   source_rank: number | null;
+  ai_summary_markdown: string | null;
+  ai_summary_model: string | null;
+  ai_summary_created_at: string | null;
 }
 
 interface DigestRow {
@@ -102,7 +107,10 @@ const ITEM_COLUMNS = `
   items.comments_url,
   items.published_at,
   items.first_seen_at,
-  items.source_rank
+  items.source_rank,
+  item_summaries.summary_markdown AS ai_summary_markdown,
+  item_summaries.model AS ai_summary_model,
+  item_summaries.created_at AS ai_summary_created_at
 `;
 
 const ITEM_ORDER = `
@@ -120,6 +128,21 @@ const ITEM_ORDER = `
  */
 export function ftsPhrase(raw: string): string {
   return `"${raw.replace(/"/g, '""')}"`;
+}
+
+/**
+ * True when a stored summary is inside boring-signal's seven-day window.
+ * Null or unparseable timestamps count as stale, matching the signal side,
+ * so a corrupt row is never served as fresh.
+ */
+export function isSummaryFresh(
+  createdAt: string | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!createdAt) return false;
+  const created = Date.parse(createdAt);
+  if (Number.isNaN(created)) return false;
+  return nowMs - created < SUMMARY_MAX_AGE_MS;
 }
 
 /** Parses a stored digest body defensively: invalid JSON becomes null. */
@@ -186,7 +209,17 @@ function toSourceDto(
   };
 }
 
-function itemRowToDto(row: ItemRow): ItemDto {
+function itemRowToDto(row: ItemRow, nowMs: number): ItemDto {
+  const aiSummary: ItemAiSummaryDto | null =
+    row.ai_summary_created_at === null
+      ? null
+      : {
+          markdown: row.ai_summary_markdown ?? "",
+          model: row.ai_summary_model ?? "",
+          generatedAt: row.ai_summary_created_at,
+          fresh: isSummaryFresh(row.ai_summary_created_at, nowMs),
+        };
+
   return {
     id: row.id,
     source: row.source,
@@ -200,6 +233,7 @@ function itemRowToDto(row: ItemRow): ItemDto {
     publishedAt: row.published_at,
     firstSeenAt: row.first_seen_at,
     sourceRank: row.source_rank,
+    aiSummary,
   };
 }
 
@@ -441,6 +475,8 @@ export async function listItems(
   }
 
   const join = query ? "JOIN items_fts ON items_fts.rowid = items.id" : "";
+  const summaryJoin =
+    "LEFT JOIN item_summaries ON item_summaries.url = items.url";
   const where =
     conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const sortOrder = sort === "score" ? ITEM_SCORE_ORDER : ITEM_ORDER;
@@ -452,6 +488,7 @@ export async function listItems(
     .prepare(
       `SELECT ${ITEM_COLUMNS}
        FROM items
+       ${summaryJoin}
        ${join}
        ${where}
        ${order}
@@ -461,8 +498,9 @@ export async function listItems(
     .all<ItemRow>();
 
   const hasMore = results.length > limit;
+  const nowMs = Date.now();
   return {
-    items: results.slice(0, limit).map(itemRowToDto),
+    items: results.slice(0, limit).map((row) => itemRowToDto(row, nowMs)),
     hasMore,
     limit,
     offset,

@@ -37,3 +37,30 @@ CREATE TABLE IF NOT EXISTS sync_state (
   health_state TEXT,
   item_count INTEGER NOT NULL DEFAULT 0
 );
+
+-- The items browse path (GET /api/items) selects from items and LEFT JOINs
+-- item_summaries by url; only the columns that path reads are defined.
+CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  url TEXT NOT NULL,
+  summary TEXT,
+  author TEXT,
+  score INTEGER,
+  comments_url TEXT,
+  published_at TEXT,
+  source_rank INTEGER NOT NULL DEFAULT 0,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(source, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS item_summaries (
+  url TEXT PRIMARY KEY,
+  summary_markdown TEXT NOT NULL,
+  model TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
