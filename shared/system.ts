@@ -22,7 +22,7 @@ export interface SystemConfigDto {
 export type TableCountSource = "count" | "counter";
 
 export interface TableUsageDto {
-  name: "feeds" | "digests" | "saved_articles" | "items";
+  name: "feeds" | "digests" | "saved_articles" | "item_summaries" | "items";
   count: number;
   /**
    * Bytes measured from stored column lengths. Null for `items`, which is

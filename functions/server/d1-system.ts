@@ -1,6 +1,7 @@
 // Read-only queries for the System page. `items` is counted from
 // item_counters so the page never scans the largest table; COUNT(*) and
-// column-length sums are limited to the small tables.
+// column-length sums are limited to the small tables (feeds, digests,
+// saved_articles, item_summaries).
 
 import type {
   BindingHealthDto,
@@ -45,7 +46,7 @@ export async function checkBindings(
  * would require a full scan.
  */
 export async function getTableUsage(db: D1Database): Promise<TableUsageDto[]> {
-  const [feeds, digests, saved, items] = await Promise.all([
+  const [feeds, digests, saved, summaries, items] = await Promise.all([
     db
       .prepare(
         `SELECT COUNT(*) AS total,
@@ -65,6 +66,13 @@ export async function getTableUsage(db: D1Database): Promise<TableUsageDto[]> {
         `SELECT COUNT(*) AS total,
                 COALESCE(SUM(size_bytes), 0) AS bytes
          FROM saved_articles`,
+      )
+      .first<CountBytesRow>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(LENGTH(url) + LENGTH(summary_markdown) + LENGTH(model)), 0) AS bytes
+         FROM item_summaries`,
       )
       .first<CountBytesRow>(),
     db
@@ -89,6 +97,12 @@ export async function getTableUsage(db: D1Database): Promise<TableUsageDto[]> {
       name: "saved_articles",
       count: saved?.total ?? 0,
       estimatedBytes: saved?.bytes ?? 0,
+      countSource: "count",
+    },
+    {
+      name: "item_summaries",
+      count: summaries?.total ?? 0,
+      estimatedBytes: summaries?.bytes ?? 0,
       countSource: "count",
     },
     {
