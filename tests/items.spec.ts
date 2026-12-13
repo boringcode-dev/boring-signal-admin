@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isSummaryFresh,
   listItems,
   parseItemTimeBound,
   type ItemTimeBound,
@@ -13,7 +14,7 @@ interface CapturedQuery {
 }
 
 /** Minimal D1 stand-in that records each prepared statement and its binds. */
-function captureDb() {
+function captureDb(results: unknown[] = []) {
   const captured: CapturedQuery[] = [];
   const db = {
     prepare(sql: string) {
@@ -23,7 +24,7 @@ function captureDb() {
           return statement;
         },
         async all() {
-          return { results: [] };
+          return { results };
         },
       };
       return statement;
@@ -224,5 +225,111 @@ describe("listItems", () => {
     expect(call.sql).toContain(
       "coalesce(items.published_at, items.first_seen_at) DESC",
     );
+  });
+});
+
+describe("isSummaryFresh", () => {
+  const NOW = Date.parse("2026-12-13T12:00:00.000Z");
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("treats rows younger than seven days as fresh", () => {
+    expect(isSummaryFresh(new Date(NOW - 6 * DAY).toISOString(), NOW)).toBe(
+      true,
+    );
+  });
+
+  it("treats rows exactly seven days old as stale", () => {
+    expect(isSummaryFresh(new Date(NOW - 7 * DAY).toISOString(), NOW)).toBe(
+      false,
+    );
+  });
+
+  it("treats older, null, and unparseable timestamps as stale", () => {
+    expect(isSummaryFresh(new Date(NOW - 8 * DAY).toISOString(), NOW)).toBe(
+      false,
+    );
+    expect(isSummaryFresh(null, NOW)).toBe(false);
+    expect(isSummaryFresh("not-a-date", NOW)).toBe(false);
+  });
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+
+const itemRow = {
+  id: 1,
+  source: "hackernews",
+  external_id: "ai-1",
+  title: "An item",
+  url: "https://example.com/article",
+  summary: "Feed excerpt.",
+  author: null,
+  score: null,
+  comments_url: null,
+  published_at: null,
+  first_seen_at: "2026-12-01T00:00:00.000Z",
+  source_rank: 0,
+  ai_summary_markdown: null,
+  ai_summary_model: null,
+  ai_summary_created_at: null,
+};
+
+describe("listItems AI summaries", () => {
+  it("joins the stored AI summary by url", async () => {
+    const { db, captured } = captureDb();
+
+    await listItems(db, { limit: 10, offset: 0 });
+
+    const call = captured.at(0);
+    if (!call) throw new Error("expected one prepared statement");
+    expect(call.sql).toContain(
+      "LEFT JOIN item_summaries ON item_summaries.url = items.url",
+    );
+    expect(call.sql).toContain(
+      "item_summaries.summary_markdown AS ai_summary_markdown",
+    );
+    expect(call.sql).toContain("item_summaries.model AS ai_summary_model");
+    expect(call.sql).toContain(
+      "item_summaries.created_at AS ai_summary_created_at",
+    );
+  });
+
+  it("maps a fresh stored summary onto the item", async () => {
+    const generatedAt = new Date(Date.now() - 6 * DAY).toISOString();
+    const { db } = captureDb([
+      {
+        ...itemRow,
+        ai_summary_markdown: "TL;DR line.\n- one\n- two",
+        ai_summary_model: "@cf/google/gemma-4-26b-a4b-it",
+        ai_summary_created_at: generatedAt,
+      },
+    ]);
+
+    const page = await listItems(db, { limit: 10, offset: 0 });
+
+    expect(page.items[0]?.aiSummary).toEqual({
+      markdown: "TL;DR line.\n- one\n- two",
+      model: "@cf/google/gemma-4-26b-a4b-it",
+      generatedAt,
+      fresh: true,
+    });
+  });
+
+  it("marks an old summary stale and maps a missing summary as null", async () => {
+    const staleAt = new Date(Date.now() - 8 * DAY).toISOString();
+    const first = captureDb([
+      {
+        ...itemRow,
+        id: 1,
+        ai_summary_markdown: "Old.",
+        ai_summary_model: "m",
+        ai_summary_created_at: staleAt,
+      },
+      { ...itemRow, id: 2, external_id: "ai-2" },
+    ]);
+
+    const page = await listItems(first.db, { limit: 10, offset: 0 });
+
+    expect(page.items[0]?.aiSummary?.fresh).toBe(false);
+    expect(page.items[1]?.aiSummary).toBeNull();
   });
 });
