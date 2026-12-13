@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { getItemById } from "../functions/server/d1-read";
 import {
+  fetchSignalPreview,
   normalizePreviewPayload,
   normalizePreviewUrl,
-  signalPreviewCacheRequest,
 } from "../functions/server/preview";
 
 describe("normalizePreviewUrl", () => {
@@ -48,16 +48,121 @@ describe("normalizePreviewUrl", () => {
   });
 });
 
-describe("signalPreviewCacheRequest", () => {
-  it("builds the same synthetic Cache API key signal writes", () => {
-    const request = signalPreviewCacheRequest("https://example.com/article");
+const PREVIEW_PAYLOAD = {
+  url: "https://example.com/a",
+  title: "Title",
+  site_name: "Example",
+  byline: null,
+  published_at: null,
+  reading_minutes: 4,
+  blocks: [{ type: "paragraph", text: "Body" }],
+};
 
-    expect(request.method).toBe("GET");
-    expect(request.url).toBe(
-      `https://signal-internal.invalid/preview-cache?k=${encodeURIComponent(
-        "preview:v11:https://example.com/article",
-      )}`,
+function fetchRecorder(response: Response | (() => Promise<Response>)): {
+  calls: string[];
+  fetchImpl: typeof fetch;
+} {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return typeof response === "function" ? response() : response;
+  }) as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+const ITEM = "https://example.com/a";
+
+describe("fetchSignalPreview", () => {
+  it("probes the cache with cached=1 and maps a hit", async () => {
+    const { calls, fetchImpl } = fetchRecorder(
+      new Response(JSON.stringify(PREVIEW_PAYLOAD), { status: 200 }),
     );
+
+    const outcome = await fetchSignalPreview("https://signal.example", ITEM, {
+      cachedOnly: true,
+      fetchImpl,
+    });
+
+    expect(calls[0]).toContain("cached=1");
+    expect(calls[0]).toContain(encodeURIComponent(ITEM));
+    expect(outcome.status).toBe("ok");
+    expect(outcome.payload?.blocks).toHaveLength(1);
+  });
+
+  it("reports not_cached for a 404 probe", async () => {
+    const { fetchImpl } = fetchRecorder(
+      new Response(
+        JSON.stringify({ error: "no cached preview", reason: "not_cached" }),
+        { status: 404 },
+      ),
+    );
+
+    const outcome = await fetchSignalPreview("https://signal.example", ITEM, {
+      cachedOnly: true,
+      fetchImpl,
+    });
+
+    expect(outcome.status).toBe("not_cached");
+  });
+
+  it("requests generation without the probe flag", async () => {
+    const { calls, fetchImpl } = fetchRecorder(
+      new Response(JSON.stringify(PREVIEW_PAYLOAD), { status: 200 }),
+    );
+
+    const outcome = await fetchSignalPreview("https://signal.example", ITEM, {
+      cachedOnly: false,
+      fetchImpl,
+    });
+
+    expect(calls[0]).not.toContain("cached=1");
+    expect(outcome.status).toBe("ok");
+  });
+
+  it("maps rate limits, unavailable articles, and transport failures", async () => {
+    const limited = fetchRecorder(
+      new Response(JSON.stringify({ reason: "rate_limited" }), { status: 429 }),
+    );
+    const limitedOutcome = await fetchSignalPreview(
+      "https://signal.example",
+      ITEM,
+      { cachedOnly: false, fetchImpl: limited.fetchImpl },
+    );
+    expect(limitedOutcome.status).toBe("rate_limited");
+
+    const unavailable = fetchRecorder(
+      new Response(JSON.stringify({ reason: "no_content" }), { status: 422 }),
+    );
+    const unavailableOutcome = await fetchSignalPreview(
+      "https://signal.example",
+      ITEM,
+      { cachedOnly: true, fetchImpl: unavailable.fetchImpl },
+    );
+    expect(unavailableOutcome.status).toBe("unavailable");
+    expect(unavailableOutcome.reason).toBe("no_content");
+
+    const broken = fetchRecorder(async () => {
+      throw new Error("network down");
+    });
+    const brokenOutcome = await fetchSignalPreview(
+      "https://signal.example",
+      ITEM,
+      { cachedOnly: true, fetchImpl: broken.fetchImpl },
+    );
+    expect(brokenOutcome.status).toBe("error");
+  });
+
+  it("rejects unreadable success bodies", async () => {
+    const { fetchImpl } = fetchRecorder(
+      new Response("not json", { status: 200 }),
+    );
+
+    const outcome = await fetchSignalPreview("https://signal.example", ITEM, {
+      cachedOnly: true,
+      fetchImpl,
+    });
+
+    expect(outcome.status).toBe("error");
   });
 });
 

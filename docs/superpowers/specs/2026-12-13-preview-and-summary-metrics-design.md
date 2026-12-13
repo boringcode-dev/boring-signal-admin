@@ -74,3 +74,9 @@ An **Article preview** section between "Feed summary" and the metadata list:
 - The cache key version (`preview:v11`) can drift from signal; a comment names the upstream file.
 - Cross-worker cache reads are per-zone and per-colo; a miss simply shows the fetch button, so the fallback is graceful.
 - The neurons metric depends on the analytics token and dataset availability; the budget card already degrades per metric.
+
+## Revision 2026-12-13 — cache probe instead of a direct cache read
+
+Production observation: the admin's Pages Function read of signal's `preview:v11` Cache API key missed even when the article had been previewed seconds earlier on the same device and colo. Root cause: Cache API storage is scoped per entrypoint — a Pages Function cannot read the signal Worker's `caches.default` entries — so the cross-runtime read could never hit.
+
+The fix moves the probe to signal: `GET /api/preview?url=…&cached=1` returns the edge-cached payload or `404 { reason: "not_cached" }` without fetching, generating, consuming the rate limiter, or writing the cache (boring-signal#127), and the admin's cache-first path calls that probe server-side. The explicit `?fetch=1` path is unchanged (no `cached` flag). Deploy order: signal first, then this app.
