@@ -7,13 +7,12 @@
 // values the other datasets can still measure. Any API, schema, or transport
 // failure degrades to a per-metric reason without failing /system.
 
-import type {
-  AnalyticsDto,
-  AnalyticsMetric,
-  AnalyticsUsageDto,
-} from "@shared/system";
-
-import { analyticsWindow } from "./system";
+import {
+  analyticsWindow,
+  type AnalyticsDto,
+  type AnalyticsMetric,
+  type AnalyticsUsageDto,
+} from "./system";
 
 const GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql";
 const TIMEOUT_MS = 3_000;

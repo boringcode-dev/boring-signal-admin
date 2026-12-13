@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { MAX_FEEDS_PER_INSTANCE } from "../shared/contracts";
-import {
-  analyticsWindow,
-  buildBuildInfo,
-  buildSystemConfig,
-} from "../functions/server/system";
+import { analyticsWindow } from "../shared/system";
+import { buildBuildInfo, buildSystemConfig } from "../functions/server/system";
 import { getSummaryStats, getTableUsage } from "../functions/server/d1-system";
-import {
-  loadAnalytics,
-  type AnalyticsFetcher,
-} from "../functions/server/analytics";
+import { loadAnalytics, type AnalyticsFetcher } from "../shared/analytics";
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;

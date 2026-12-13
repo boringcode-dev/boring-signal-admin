@@ -1,11 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, XCircle } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 
+import {
+  BUDGET_ALERT_THRESHOLD_STEP,
+  DEFAULT_BUDGET_ALERT_THRESHOLD_PCT,
+  MAX_BUDGET_ALERT_THRESHOLD_PCT,
+  MIN_BUDGET_ALERT_THRESHOLD_PCT,
+  type BudgetAlertTestDto,
+} from "@shared/budget";
 import {
   FREE_TIER_LIMITS,
   type AnalyticsDto,
   type AnalyticsMetric,
   type BindingHealthStatus,
+  type BudgetAlertDto,
   type BuildInfoDto,
   type SummaryStatsDto,
   type SystemConfigDto,
@@ -16,6 +26,7 @@ import {
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -23,6 +34,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -32,7 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { formatBytes, formatDateTime, safeExternalUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -61,7 +74,7 @@ export default function System() {
     <div className="space-y-6">
       <PageHeader
         title="System"
-        description="Read-only deployment, storage, and free-tier budget status."
+        description="Deployment, storage, and free-tier budget status."
       />
 
       {system.isPending ? (
@@ -92,6 +105,7 @@ export default function System() {
           <BudgetCard
             analytics={system.data.analytics}
             tables={system.data.tables}
+            budgetAlert={system.data.budgetAlert}
           />
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -339,9 +353,11 @@ function BudgetRow({
 function BudgetCard({
   analytics,
   tables,
+  budgetAlert,
 }: {
   analytics: AnalyticsDto;
   tables: TableUsageDto[];
+  budgetAlert: BudgetAlertDto;
 }) {
   const usage = analytics.usage;
   const why = (metric: AnalyticsMetric) => analytics.unavailable[metric];
@@ -366,7 +382,8 @@ function BudgetCard({
         <CardTitle>Free-tier budget</CardTitle>
         <CardDescription>
           Limits are from the project plan. Observed values cover the last 24
-          hours when Cloudflare analytics is configured.
+          hours when Cloudflare analytics is configured. Admins are emailed when
+          a resource reaches the alert threshold.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -426,6 +443,8 @@ function BudgetCard({
             />
           </TableBody>
         </Table>
+
+        <BudgetAlertControls thresholdPct={budgetAlert.thresholdPct} />
 
         {analytics.status === "ok" ? (
           <div className="space-y-1 text-xs text-muted-foreground">
@@ -542,4 +561,101 @@ function BindingsCard({
       </CardContent>
     </Card>
   );
+}
+
+const THRESHOLD_OPTIONS = Array.from(
+  {
+    length:
+      (MAX_BUDGET_ALERT_THRESHOLD_PCT - MIN_BUDGET_ALERT_THRESHOLD_PCT) /
+        BUDGET_ALERT_THRESHOLD_STEP +
+      1,
+  },
+  (_, index) =>
+    MIN_BUDGET_ALERT_THRESHOLD_PCT + index * BUDGET_ALERT_THRESHOLD_STEP,
+);
+
+function BudgetAlertControls({ thresholdPct }: { thresholdPct: number }) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<number | null>(null);
+  const value = draft ?? thresholdPct;
+
+  const save = useMutation({
+    mutationFn: (next: number) =>
+      apiFetch<BudgetAlertDto>("/system/budget-alert", {
+        method: "PUT",
+        body: JSON.stringify({ thresholdPct: next }),
+      }),
+    onSuccess: async (setting) => {
+      setDraft(null);
+      toast.success(
+        `Email alerts set to ${setting.thresholdPct}% of each free-tier limit.`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["system"] });
+    },
+    onError: (error) =>
+      toast.error(apiErrorMessage(error, "Could not save the threshold.")),
+  });
+
+  const sendTest = useMutation({
+    mutationFn: () =>
+      apiFetch<BudgetAlertTestDto>("/system/budget-alert/test", {
+        method: "POST",
+      }),
+    onSuccess: (result) =>
+      toast.success(`Sample email sent to ${result.sentTo}.`),
+    onError: (error) =>
+      toast.error(apiErrorMessage(error, "Could not send the sample email.")),
+  });
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-4 sm:flex-row sm:items-end">
+      <div className="space-y-2 sm:w-44">
+        <Label htmlFor="budget-alert-threshold">Email alert threshold</Label>
+        <Select
+          id="budget-alert-threshold"
+          value={value}
+          onChange={(event) => setDraft(Number(event.target.value))}
+          disabled={save.isPending}
+        >
+          {THRESHOLD_OPTIONS.map((pct) => (
+            <option key={pct} value={pct}>
+              {pct}%
+              {pct === DEFAULT_BUDGET_ALERT_THRESHOLD_PCT ? " (default)" : ""}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => save.mutate(value)}
+        disabled={draft === null || draft === thresholdPct || save.isPending}
+      >
+        {save.isPending ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : null}
+        Save
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => sendTest.mutate()}
+        disabled={sendTest.isPending}
+      >
+        {sendTest.isPending ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : null}
+        Send test email
+      </Button>
+      <p className="text-xs text-muted-foreground sm:ml-auto sm:max-w-64">
+        Admins are emailed hourly when any budgeted resource reaches this share
+        of its free-tier limit.
+      </p>
+    </div>
+  );
+}
+
+function apiErrorMessage(error: Error, fallback: string): string {
+  return error instanceof ApiError && error.detail ? error.detail : fallback;
 }

@@ -1,4 +1,5 @@
 import { buildAlertEmail, decideAlert } from "./alerts";
+import { runBudgetAlerts } from "./budget";
 import { sendAlertEmail } from "./email";
 import type { Env } from "./env";
 import {
@@ -232,6 +233,27 @@ export default {
       Number.isFinite(controller.scheduledTime) && controller.scheduledTime > 0
         ? controller.scheduledTime
         : Date.now();
-    await runAlerts(env, nowMs);
+
+    // Independent checks: one failing must not silence the other.
+    try {
+      await runAlerts(env, nowMs);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: "source_alerts_failed",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+    try {
+      await runBudgetAlerts(env, nowMs);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: "budget_alerts_failed",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
   },
 };
