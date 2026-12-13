@@ -1,10 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, Newspaper } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Newspaper,
+  Sparkles,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
+import { SUMMARY_MAX_AGE_MS } from "@shared/reads";
 import type {
   DashboardSummary,
+  ItemAiSummaryDto,
   ItemDto,
   ItemPage,
   ItemSort,
@@ -38,6 +46,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { parseAiSummaryMarkdown } from "@/lib/ai-summary";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, safeExternalUrl } from "@/lib/format";
 
@@ -502,6 +511,24 @@ function ItemRow({
       className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <TableCell className="max-w-xl">
+        {item.aiSummary ? (
+          <span
+            role="img"
+            aria-label={
+              item.aiSummary.fresh ? "AI summary — fresh" : "AI summary — stale"
+            }
+            title={
+              item.aiSummary.fresh ? "AI summary — fresh" : "AI summary — stale"
+            }
+            className={
+              item.aiSummary.fresh
+                ? "mr-1.5 inline-flex align-text-bottom text-[var(--success)]"
+                : "mr-1.5 inline-flex align-text-bottom text-[var(--warning)]"
+            }
+          >
+            <Sparkles className="size-3.5" aria-hidden />
+          </span>
+        ) : null}
         {href ? (
           <a
             href={href}
@@ -543,7 +570,33 @@ function ItemDetails({
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <h3 className="text-sm font-medium">Summary</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-medium">AI summary</h3>
+          {item.aiSummary ? (
+            <Badge variant={item.aiSummary.fresh ? "success" : "warning"}>
+              {item.aiSummary.fresh ? "fresh" : "stale"}
+            </Badge>
+          ) : null}
+        </div>
+        {item.aiSummary ? (
+          <>
+            <AiSummaryContent markdown={item.aiSummary.markdown} />
+            <p className="text-xs text-muted-foreground">
+              {item.aiSummary.model} · generated{" "}
+              {formatDateTime(item.aiSummary.generatedAt)}
+              {freshnessSuffix(item.aiSummary)}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No AI summary yet — readers generate one on demand from the preview
+            panel.
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium">Feed summary</h3>
         {item.summary ? (
           <p className="whitespace-pre-line text-sm leading-relaxed">
             {item.summary}
@@ -608,6 +661,45 @@ function ItemDetails({
           </a>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** Fresh rows name the moment they go stale; stale rows say who regenerates
+ * them. Invalid timestamps drop the suffix rather than render "Invalid Date". */
+function freshnessSuffix(summary: ItemAiSummaryDto): string {
+  if (!summary.fresh) return " · regenerates on next reader open";
+  const generated = Date.parse(summary.generatedAt);
+  if (Number.isNaN(generated)) return "";
+  return ` · fresh until ${formatDateTime(
+    new Date(generated + SUMMARY_MAX_AGE_MS).toISOString(),
+  )}`;
+}
+
+function AiSummaryContent({ markdown }: { markdown: string }) {
+  const blocks = parseAiSummaryMarkdown(markdown);
+  if (blocks.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        The stored summary is empty.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, index) =>
+        block.type === "paragraph" ? (
+          <p key={index} className="text-sm leading-relaxed">
+            {block.text}
+          </p>
+        ) : (
+          <ul key={index} className="list-disc space-y-1 pl-5 text-sm">
+            {block.items.map((text, itemIndex) => (
+              <li key={itemIndex}>{text}</li>
+            ))}
+          </ul>
+        ),
+      )}
     </div>
   );
 }
