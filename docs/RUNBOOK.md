@@ -111,23 +111,34 @@ observations are silent, and recovery sends a follow-up. Dedupe state
 lives in `source_alert_state` (DB_ADMIN), created by
 `db/migrations/0004_source_alert_state.sql`.
 
-The D1 IDs in `workers/alerts/wrangler.toml` mirror the root config. Apply the
-new table with the root config (which owns the admin database), then deploy the
-Worker:
+The same hourly run checks the free-tier budget. It reads the alert threshold
+from `admin_settings` (`budget_alert_threshold_pct`, default 75%, editable on
+the System page), compares it with the same Cloudflare analytics the System
+page uses, and emails admins once per resource when usage reaches the
+threshold. Dedupe state lives in `budget_alert_state` (DB_ADMIN), created by
+`db/migrations/0006_budget_alert_state.sql`: a resource measured below the
+threshold clears its row, while a resource the analytics API could not measure
+keeps it.
+
+The D1 IDs in `workers/alerts/wrangler.toml` mirror the root config. Apply new
+tables with the root config (which owns the admin database) before deploying
+the Worker:
 
 ```bash
 npm run db:migrate:remote
 
-# One-time: store the Email Sending token on the Worker.
+# One-time: store the Email Sending and analytics tokens on the Worker.
 npx wrangler secret put EMAIL_API_TOKEN --config workers/alerts/wrangler.toml
+npx wrangler secret put CF_ANALYTICS_API_TOKEN --config workers/alerts/wrangler.toml
 
 npx wrangler deploy --config workers/alerts/wrangler.toml
 ```
 
 `CLOUDFLARE_ACCOUNT_ID` is a plain `[vars]` entry in the Worker config. The
-Worker's token needs the same **Account → Email Sending → Edit** permission as
-the Pages project. Recipients are read-only: add an admin with
-`npm run db:seed:remote` (see "Adding an admin").
+email token needs the same **Account → Email Sending → Edit** permission as the
+Pages project; the analytics token needs **Account → Account Analytics → Read**
+(same as the Pages project's `CF_ANALYTICS_API_TOKEN`). Recipients are
+read-only: add an admin with `npm run db:seed:remote` (see "Adding an admin").
 
 ## GitHub Actions
 
