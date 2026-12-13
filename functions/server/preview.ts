@@ -1,11 +1,11 @@
 // Admin-side access to boring-signal's article previews.
 //
-// Preview blocks live only in signal's Cache API - never D1 - under a
-// synthetic key built by signal's platforms/cloudflare/src/edgeCache.ts. Both
-// apps are served on the same zone, so this module can read that entry
-// directly; a miss falls back to an explicit, user-triggered proxy fetch in
-// the route. The mirror below is kept in sync with signal manually; a version
-// bump there means a cache miss here (the fetch path still works).
+// Preview blocks live only in signal's Cache API - never D1 - and Cache API
+// storage is scoped per entrypoint: the admin's Pages Function cannot read the
+// signal Worker's entries even on the same zone. The admin therefore asks
+// signal for the cached payload through the `cached=1` probe, which never
+// fetches, generates, or consumes the rate limiter. A probe miss falls back to
+// an explicit, user-triggered generation request.
 
 import type {
   ArticlePreviewDto,
@@ -13,9 +13,6 @@ import type {
   PreviewImageBlockDto,
   PreviewSegmentDto,
 } from "@shared/reads";
-
-/** Mirrors boring-signal's PREVIEW cache key version. */
-const PREVIEW_CACHE_VERSION = "preview:v11:";
 
 const MAX_BLOCKS = 200;
 const MAX_SEGMENTS = 200;
@@ -47,13 +44,88 @@ export function normalizePreviewUrl(raw: string): string | null {
   return url.toString();
 }
 
-/** The synthetic Cache API key boring-signal writes previews under. */
-export function signalPreviewCacheRequest(target: string): Request {
-  const raw = `${PREVIEW_CACHE_VERSION}${target}`;
-  return new Request(
-    `https://signal-internal.invalid/preview-cache?k=${encodeURIComponent(raw)}`,
-    { method: "GET" },
-  );
+export type SignalPreviewStatus =
+  "ok" | "not_cached" | "unavailable" | "rate_limited" | "error";
+
+export interface SignalPreviewOutcome {
+  status: SignalPreviewStatus;
+  payload: Omit<ArticlePreviewDto, "cached"> | null;
+  reason: string | null;
+}
+
+export interface FetchSignalPreviewOptions {
+  /** `cachedOnly` sends the `cached=1` probe; signal then never generates. */
+  cachedOnly: boolean;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+function failureReason(status: number, body: unknown): string {
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    "reason" in body &&
+    typeof body.reason === "string"
+  ) {
+    return body.reason;
+  }
+  return `signal returned HTTP ${status}`;
+}
+
+/**
+ * Calls boring-signal's `/api/preview` for one stored item URL. With
+ * `cachedOnly` the request is a pure cache probe; otherwise signal runs its
+ * extraction pipeline and populates its own edge cache.
+ */
+export async function fetchSignalPreview(
+  origin: string,
+  itemUrl: string,
+  options: FetchSignalPreviewOptions,
+): Promise<SignalPreviewOutcome> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const target = new URL("/api/preview", origin);
+  target.searchParams.set("url", itemUrl);
+  if (options.cachedOnly) target.searchParams.set("cached", "1");
+
+  let response: Response;
+  try {
+    response = await fetchImpl(target.toString(), {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 25_000),
+    });
+  } catch {
+    return {
+      status: "error",
+      payload: null,
+      reason: "preview service is unreachable",
+    };
+  }
+
+  if (response.ok) {
+    const payload = normalizePreviewPayload(
+      await response.json().catch(() => null),
+    );
+    return payload
+      ? { status: "ok", payload, reason: null }
+      : {
+          status: "error",
+          payload: null,
+          reason: "preview response was not readable",
+        };
+  }
+
+  const body: unknown = await response.json().catch(() => null);
+  const reason = failureReason(response.status, body);
+  if (options.cachedOnly && response.status === 404) {
+    return { status: "not_cached", payload: null, reason };
+  }
+  if (response.status === 404 || response.status === 422) {
+    return { status: "unavailable", payload: null, reason };
+  }
+  if (response.status === 429) {
+    return { status: "rate_limited", payload: null, reason };
+  }
+  return { status: "error", payload: null, reason };
 }
 
 function isPrivateHostname(rawHostname: string): boolean {

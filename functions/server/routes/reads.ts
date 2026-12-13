@@ -25,11 +25,7 @@ import {
 } from "../d1-read";
 import type { AppEnv } from "../env";
 import { parseBody, problemResponse } from "../http";
-import {
-  normalizePreviewPayload,
-  normalizePreviewUrl,
-  signalPreviewCacheRequest,
-} from "../preview";
+import { fetchSignalPreview, normalizePreviewUrl } from "../preview";
 import { listConfiguredSources } from "../queue";
 import { publishAndRecordRefresh } from "../refresh-runs";
 
@@ -79,19 +75,6 @@ const savedQuerySchema = z.object({
 const previewQuerySchema = z.object({
   fetch: z.enum(["0", "1"]).default("0"),
 });
-
-const PREVIEW_FETCH_TIMEOUT_MS = 25_000;
-
-/** Reads signal's preview cache entry; any cache failure is just a miss. */
-async function readSignalPreviewCache(
-  request: Request,
-): Promise<Response | null> {
-  try {
-    return (await caches.default.match(request)) ?? null;
-  } catch {
-    return null;
-  }
-}
 
 /** Validates query-string input, raising a 400 problem on failure. */
 function parseQuery<S extends z.ZodType>(
@@ -154,22 +137,24 @@ readsRoutes.get("/items/:id/preview", async (c) => {
     return problemResponse(c, 422, "preview is not available for this article");
   }
 
-  // A cache hit is the whole point: signal populated this entry when a
-  // reader previewed the article recently, so no generation work runs here.
-  const cachedResponse = await readSignalPreviewCache(
-    signalPreviewCacheRequest(target),
-  );
-  if (cachedResponse) {
-    const payload = normalizePreviewPayload(
-      await cachedResponse.json().catch(() => null),
-    );
-    if (payload) {
-      c.header("Cache-Control", "no-store");
-      return c.json({ cached: true, ...payload });
-    }
+  const origin = c.env.SIGNAL_ORIGIN?.trim();
+  if (!origin) {
+    throw new HTTPException(503, {
+      message: "signal origin is not configured",
+    });
   }
 
-  if (shouldFetch === "0") {
+  // A probe is the normal open: signal answers from its own edge cache and
+  // never generates. Only the explicit fetch button asks for generation.
+  const cachedOnly = shouldFetch === "0";
+  const outcome = await fetchSignalPreview(origin, item.url, { cachedOnly });
+
+  if (outcome.status === "ok" && outcome.payload) {
+    c.header("Cache-Control", "no-store");
+    return c.json({ cached: cachedOnly, ...outcome.payload });
+  }
+
+  if (outcome.status === "not_cached") {
     const miss: ArticlePreviewDto = {
       cached: false,
       url: item.url,
@@ -185,57 +170,27 @@ readsRoutes.get("/items/:id/preview", async (c) => {
     return c.json(miss);
   }
 
-  const origin = c.env.SIGNAL_ORIGIN?.trim();
-  if (!origin) {
-    throw new HTTPException(503, {
-      message: "signal origin is not configured",
-    });
-  }
-
-  let response: Response;
-  try {
-    const signalUrl = new URL("/api/preview", origin);
-    signalUrl.searchParams.set("url", item.url);
-    response = await fetch(signalUrl.toString(), {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(PREVIEW_FETCH_TIMEOUT_MS),
-    });
-  } catch {
-    return problemResponse(c, 502, "preview service is unreachable");
-  }
-
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
-    const reason =
-      body !== null &&
-      typeof body === "object" &&
-      "reason" in body &&
-      typeof body.reason === "string"
-        ? body.reason
-        : `signal returned HTTP ${response.status}`;
-    const status =
-      response.status === 429
-        ? 429
-        : response.status === 404 || response.status === 422
-          ? 422
-          : 502;
+  if (outcome.status === "rate_limited") {
     return problemResponse(
       c,
-      status,
+      429,
       "preview is not available for this article",
-      reason,
+      outcome.reason ?? "rate_limited",
     );
   }
-
-  const payload = normalizePreviewPayload(
-    await response.json().catch(() => null),
-  );
-  if (!payload) {
-    return problemResponse(c, 502, "preview response was not readable");
+  if (outcome.status === "unavailable") {
+    return problemResponse(
+      c,
+      422,
+      "preview is not available for this article",
+      outcome.reason ?? undefined,
+    );
   }
-  // Signal owns its cache; this response is authenticated and uncached.
-  c.header("Cache-Control", "no-store");
-  return c.json({ cached: false, ...payload });
+  return problemResponse(
+    c,
+    502,
+    outcome.reason ?? "preview is not available for this article",
+  );
 });
 
 readsRoutes.get("/digests", async (c) => {
