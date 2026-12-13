@@ -34,6 +34,9 @@ queue = "boring-signal-refresh"
 BETTER_AUTH_URL = "https://admin.signal.boringcode.dev"
 ADMIN_SEED_EMAIL = "phatpham9@gmail.com"
 CLOUDFLARE_ACCOUNT_ID = "b4bfdf5e220d6c0b22e39b54f8b59c96"
+# boring-signal origin for the explicit preview-fetch proxy. Cache hits are
+# read from the shared zone cache and never reach signal; only a click does.
+SIGNAL_ORIGIN = "https://signal.boringcode.dev"
 
 # Secrets (set with `wrangler pages secret put`):
 #   BETTER_AUTH_SECRET   random 32+ byte string
