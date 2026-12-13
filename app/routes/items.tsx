@@ -20,6 +20,7 @@ import type {
   TrendsDto,
 } from "@shared/reads";
 
+import { ArticlePreview } from "@/components/article-preview";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
@@ -606,6 +607,11 @@ function ItemDetails({
             No summary is stored for this item.
           </p>
         )}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-medium">Article preview</h3>
+        <ArticlePreview itemId={item.id} />
       </div>
 
       <dl className="grid grid-cols-3 gap-x-4 gap-y-3 text-sm">

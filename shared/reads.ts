@@ -75,6 +75,72 @@ export interface ItemAiSummaryDto {
   fresh: boolean;
 }
 
+/** boring-signal's article preview blocks, narrowed for admin rendering. */
+export type PreviewBlockType = "heading" | "paragraph" | "list" | "quote";
+
+export interface PreviewSegmentDto {
+  text: string;
+  href?: string;
+  strong?: boolean;
+  em?: boolean;
+  code?: boolean;
+}
+
+export interface PreviewPlainTextBlockDto {
+  type: PreviewBlockType;
+  text: string;
+}
+
+export interface PreviewRichTextBlockDto {
+  type: PreviewBlockType;
+  segments: PreviewSegmentDto[];
+}
+
+export interface PreviewCodeBlockDto {
+  type: "code";
+  text: string;
+  language?: string;
+}
+
+export interface PreviewImageBlockDto {
+  type: "image";
+  src: string;
+  alt: string;
+  caption?: string;
+}
+
+export interface PreviewTableBlockDto {
+  type: "table";
+  header: boolean;
+  rows: string[][];
+}
+
+export type PreviewTextBlockDto =
+  PreviewPlainTextBlockDto | PreviewRichTextBlockDto;
+
+export type PreviewBlockDto =
+  | PreviewTextBlockDto
+  | PreviewCodeBlockDto
+  | PreviewImageBlockDto
+  | PreviewTableBlockDto;
+
+/**
+ * One article's preview as served by boring-signal. `cached` reports whether
+ * the admin read it from signal's edge cache without a generation call.
+ */
+export interface ArticlePreviewDto {
+  cached: boolean;
+  url: string;
+  title: string | null;
+  siteName: string | null;
+  byline: string | null;
+  publishedAt: string | null;
+  readingMinutes: number | null;
+  blocks: PreviewBlockDto[];
+  /** Present when signal could not produce a preview. */
+  reason: string | null;
+}
+
 export interface ItemDto {
   id: number;
   source: string;

@@ -7,6 +7,7 @@ import {
   type AnalyticsMetric,
   type BindingHealthStatus,
   type BuildInfoDto,
+  type SummaryStatsDto,
   type SystemConfigDto,
   type SystemOverviewDto,
   type TableUsageDto,
@@ -85,6 +86,8 @@ export default function System() {
           </div>
 
           <TablesCard tables={system.data.tables} />
+
+          <SummariesCard summaries={system.data.summaries} />
 
           <BudgetCard
             analytics={system.data.analytics}
@@ -249,6 +252,60 @@ function TablesCard({ tables }: { tables: TableUsageDto[] }) {
   );
 }
 
+function SummariesCard({ summaries }: { summaries: SummaryStatsDto }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>AI summaries</CardTitle>
+        <CardDescription>
+          Generated on demand by readers and cached for seven days; stale rows
+          regenerate on the next reader open.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {summaries.total === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No AI summaries yet — readers generate one on demand from the
+            preview panel.
+          </p>
+        ) : (
+          <>
+            <dl className="grid grid-cols-3 gap-3 text-sm">
+              <Field label="Total" value={formatNumber(summaries.total)} />
+              <Field label="Fresh" value={formatNumber(summaries.fresh)} />
+              <Field label="Stale" value={formatNumber(summaries.stale)} />
+            </dl>
+            <p className="text-xs text-muted-foreground">
+              Generated between {formatDateTime(summaries.oldestAt)} and{" "}
+              {formatDateTime(summaries.newestAt)}.
+            </p>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Model</TableHead>
+                  <TableHead className="text-right">Summaries</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {summaries.models.map((entry) => (
+                  <TableRow key={entry.model}>
+                    <TableCell className="font-mono text-xs">
+                      {entry.model}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatNumber(entry.count)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function BudgetRow({
   label,
   observed,
@@ -345,6 +402,12 @@ function BudgetCard({
               observed={observed("workerRequests", formatNumber)}
               reason={why("workerRequests")}
               limit={formatNumber(FREE_TIER_LIMITS.workerRequestsPerDay)}
+            />
+            <BudgetRow
+              label="Workers AI neurons"
+              observed={observed("aiNeurons", formatNumber)}
+              reason={why("aiNeurons")}
+              limit={formatNumber(FREE_TIER_LIMITS.aiNeuronsPerDay)}
             />
             <BudgetRow
               label="D1 storage"

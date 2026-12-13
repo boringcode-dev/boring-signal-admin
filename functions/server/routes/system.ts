@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import type { SystemOverviewDto } from "@shared/system";
 
 import { loadAnalytics } from "../analytics";
-import { checkBindings, getTableUsage } from "../d1-system";
+import { checkBindings, getSummaryStats, getTableUsage } from "../d1-system";
 import type { AppEnv } from "../env";
 import { buildBuildInfo, buildSystemConfig } from "../system";
 
@@ -14,8 +14,9 @@ export const systemRoutes = new Hono<AppEnv>();
 
 systemRoutes.get("/system", async (c) => {
   const nowMs = Date.now();
-  const [tables, bindings, analytics] = await Promise.all([
+  const [tables, summaries, bindings, analytics] = await Promise.all([
     getTableUsage(c.env.DB_SIGNAL),
+    getSummaryStats(c.env.DB_SIGNAL, nowMs),
     checkBindings(c.env.DB_ADMIN, c.env.DB_SIGNAL),
     loadAnalytics(c.env, nowMs),
   ]);
@@ -23,6 +24,7 @@ systemRoutes.get("/system", async (c) => {
   const overview: SystemOverviewDto = {
     config: buildSystemConfig(c.env),
     tables,
+    summaries,
     bindings,
     build: buildBuildInfo(c.env),
     analytics,

@@ -237,6 +237,23 @@ function itemRowToDto(row: ItemRow, nowMs: number): ItemDto {
   };
 }
 
+/** Minimal item lookup for routes that act on one stored item (previews). */
+export interface ItemLookup {
+  id: number;
+  url: string;
+  title: string;
+}
+
+export async function getItemById(
+  db: D1Database,
+  id: number,
+): Promise<ItemLookup | null> {
+  return db
+    .prepare(`SELECT id, url, title FROM items WHERE id = ?`)
+    .bind(id)
+    .first<ItemLookup>();
+}
+
 function latestDigestSummary(row: DigestRow): DigestSummary {
   return {
     id: row.id,

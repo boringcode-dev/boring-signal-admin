@@ -29,7 +29,10 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' ${hashes.join(" ")} https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  // The item sheet renders signal's article preview images directly from
+  // the article's host; the reader applies the same policy to its preview
+  // panel. Scripts and connections stay self-only.
+  "img-src 'self' data: https: http:",
   "font-src 'self'",
   "connect-src 'self' https://challenges.cloudflare.com",
   "frame-src https://challenges.cloudflare.com",

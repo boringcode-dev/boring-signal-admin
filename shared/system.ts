@@ -57,7 +57,8 @@ export type AnalyticsMetric =
   | "rowsWritten"
   | "storageBytes"
   | "queueOperations"
-  | "workerRequests";
+  | "workerRequests"
+  | "aiNeurons";
 
 export interface AnalyticsUsageDto {
   /** Null when that metric's query failed; see `unavailable` for why. */
@@ -69,6 +70,8 @@ export interface AnalyticsUsageDto {
   queueOperations: number | null;
   /** Pages Functions requests in the window, when reported. */
   workerRequests: number | null;
+  /** Workers AI neurons consumed in the window, when reported. */
+  aiNeurons: number | null;
 }
 
 export type AnalyticsStatus = "not_configured" | "ok" | "error";
@@ -84,9 +87,22 @@ export interface AnalyticsDto {
   unavailable: Partial<Record<AnalyticsMetric, string>>;
 }
 
+/** Freshness and model mix of boring-signal's stored AI summaries. */
+export interface SummaryStatsDto {
+  total: number;
+  /** Within the seven-day window at read time. */
+  fresh: number;
+  stale: number;
+  /** One entry per distinct model, in the query's natural order. */
+  models: { model: string; count: number }[];
+  oldestAt: string | null;
+  newestAt: string | null;
+}
+
 export interface SystemOverviewDto {
   config: SystemConfigDto;
   tables: TableUsageDto[];
+  summaries: SummaryStatsDto;
   bindings: BindingHealthDto;
   build: BuildInfoDto;
   analytics: AnalyticsDto;
@@ -100,4 +116,5 @@ export const FREE_TIER_LIMITS = {
   d1RowsWrittenPerDay: 100_000,
   queueOperationsPerDay: 10_000,
   workerRequestsPerDay: 100_000,
+  aiNeuronsPerDay: 10_000,
 } as const;

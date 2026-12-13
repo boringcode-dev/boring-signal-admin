@@ -65,6 +65,13 @@ const WORKER_QUERY = datasetQuery(
   }`,
 );
 
+const AI_QUERY = datasetQuery(
+  "SystemAi",
+  `aiInferenceAdaptiveGroups(limit: 10000, ${WINDOW_FILTER}) {
+    sum { totalNeurons }
+  }`,
+);
+
 export type AnalyticsFetcher = (
   input: string,
   init: RequestInit,
@@ -93,6 +100,7 @@ const METRICS: AnalyticsMetric[] = [
   "storageBytes",
   "queueOperations",
   "workerRequests",
+  "aiNeurons",
 ];
 
 function isRecord(value: unknown): value is UnknownRecord {
@@ -235,11 +243,12 @@ export async function loadAnalytics(
     until: window.until,
   };
 
-  const [rowsRaw, storageRaw, queueRaw, workerRaw] = await Promise.all([
+  const [rowsRaw, storageRaw, queueRaw, workerRaw, aiRaw] = await Promise.all([
     runQuery(request, token, ROWS_QUERY, variables),
     runQuery(request, token, STORAGE_QUERY, variables),
     runQuery(request, token, QUEUE_QUERY, variables),
     runQuery(request, token, WORKER_QUERY, variables),
+    runQuery(request, token, AI_QUERY, variables),
   ]);
 
   const outcomes: Record<AnalyticsMetric, MetricOutcome> = {
@@ -273,6 +282,12 @@ export async function loadAnalytics(
       sumField("requests"),
       true,
     ),
+    aiNeurons: sumGroups(
+      aiRaw,
+      "aiInferenceAdaptiveGroups",
+      sumField("totalNeurons"),
+      true,
+    ),
   };
 
   const unavailable: Partial<Record<AnalyticsMetric, string>> = {};
@@ -282,6 +297,7 @@ export async function loadAnalytics(
     storageBytes: null,
     queueOperations: null,
     workerRequests: null,
+    aiNeurons: null,
   };
   let measured = 0;
   for (const metric of METRICS) {

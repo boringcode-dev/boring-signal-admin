@@ -6,11 +6,16 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
 import { paginationSchema, refreshRequestSchema } from "@shared/contracts";
-import { ITEM_SORT_VALUES, type RefreshResult } from "@shared/reads";
+import {
+  ITEM_SORT_VALUES,
+  type ArticlePreviewDto,
+  type RefreshResult,
+} from "@shared/reads";
 
 import { auditActor, recordAudit } from "../audit";
 import {
   getDashboard,
+  getItemById,
   listDigests,
   listItems,
   listSavedUsage,
@@ -19,7 +24,12 @@ import {
   type ItemTimeBound,
 } from "../d1-read";
 import type { AppEnv } from "../env";
-import { parseBody } from "../http";
+import { parseBody, problemResponse } from "../http";
+import {
+  normalizePreviewPayload,
+  normalizePreviewUrl,
+  signalPreviewCacheRequest,
+} from "../preview";
 import { listConfiguredSources } from "../queue";
 import { publishAndRecordRefresh } from "../refresh-runs";
 
@@ -66,6 +76,23 @@ const savedQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+const previewQuerySchema = z.object({
+  fetch: z.enum(["0", "1"]).default("0"),
+});
+
+const PREVIEW_FETCH_TIMEOUT_MS = 25_000;
+
+/** Reads signal's preview cache entry; any cache failure is just a miss. */
+async function readSignalPreviewCache(
+  request: Request,
+): Promise<Response | null> {
+  try {
+    return (await caches.default.match(request)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Validates query-string input, raising a 400 problem on failure. */
 function parseQuery<S extends z.ZodType>(
   schema: S,
@@ -108,6 +135,107 @@ readsRoutes.get("/items", async (c) => {
     sort: input.sort,
   });
   return c.json(page);
+});
+
+readsRoutes.get("/items/:id/preview", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new HTTPException(400, { message: "invalid item id" });
+  }
+  const { fetch: shouldFetch } = parseQuery(previewQuerySchema, c.req.query());
+
+  const item = await getItemById(c.env.DB_SIGNAL, id);
+  if (!item) {
+    throw new HTTPException(404, { message: "unknown item" });
+  }
+
+  const target = normalizePreviewUrl(item.url);
+  if (!target) {
+    return problemResponse(c, 422, "preview is not available for this article");
+  }
+
+  // A cache hit is the whole point: signal populated this entry when a
+  // reader previewed the article recently, so no generation work runs here.
+  const cachedResponse = await readSignalPreviewCache(
+    signalPreviewCacheRequest(target),
+  );
+  if (cachedResponse) {
+    const payload = normalizePreviewPayload(
+      await cachedResponse.json().catch(() => null),
+    );
+    if (payload) {
+      c.header("Cache-Control", "no-store");
+      return c.json({ cached: true, ...payload });
+    }
+  }
+
+  if (shouldFetch === "0") {
+    const miss: ArticlePreviewDto = {
+      cached: false,
+      url: item.url,
+      title: null,
+      siteName: null,
+      byline: null,
+      publishedAt: null,
+      readingMinutes: null,
+      blocks: [],
+      reason: "not_cached",
+    };
+    c.header("Cache-Control", "no-store");
+    return c.json(miss);
+  }
+
+  const origin = c.env.SIGNAL_ORIGIN?.trim();
+  if (!origin) {
+    throw new HTTPException(503, {
+      message: "signal origin is not configured",
+    });
+  }
+
+  let response: Response;
+  try {
+    const signalUrl = new URL("/api/preview", origin);
+    signalUrl.searchParams.set("url", item.url);
+    response = await fetch(signalUrl.toString(), {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(PREVIEW_FETCH_TIMEOUT_MS),
+    });
+  } catch {
+    return problemResponse(c, 502, "preview service is unreachable");
+  }
+
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const reason =
+      body !== null &&
+      typeof body === "object" &&
+      "reason" in body &&
+      typeof body.reason === "string"
+        ? body.reason
+        : `signal returned HTTP ${response.status}`;
+    const status =
+      response.status === 429
+        ? 429
+        : response.status === 404 || response.status === 422
+          ? 422
+          : 502;
+    return problemResponse(
+      c,
+      status,
+      "preview is not available for this article",
+      reason,
+    );
+  }
+
+  const payload = normalizePreviewPayload(
+    await response.json().catch(() => null),
+  );
+  if (!payload) {
+    return problemResponse(c, 502, "preview response was not readable");
+  }
+  // Signal owns its cache; this response is authenticated and uncached.
+  c.header("Cache-Control", "no-store");
+  return c.json({ cached: false, ...payload });
 });
 
 readsRoutes.get("/digests", async (c) => {

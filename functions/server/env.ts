@@ -25,6 +25,9 @@ export interface Bindings {
   /** Optional read-scoped (Account Analytics: Read) token for the GraphQL
    * analytics API. The System page degrades cleanly when it is absent. */
   CF_ANALYTICS_API_TOKEN?: string;
+  /** boring-signal origin for the explicit preview-fetch proxy. Cache hits
+   * never reach it; only a user-triggered fetch does. */
+  SIGNAL_ORIGIN?: string;
 }
 
 export interface Variables {
