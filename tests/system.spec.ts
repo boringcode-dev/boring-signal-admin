@@ -39,18 +39,18 @@ describe("buildSystemConfig", () => {
 });
 
 describe("buildBuildInfo", () => {
-  it("reads Pages build metadata when present", () => {
+  it("reads deployment build metadata when present", () => {
     expect(
       buildBuildInfo({
-        CF_PAGES_COMMIT_SHA: "abc123",
-        CF_PAGES_BRANCH: "main",
-        CF_PAGES_URL: "https://abc123.boring-signal-admin.pages.dev",
-        CF_PAGES_COMMIT_TIME: "2026-12-04T10:00:00.000Z",
+        APP_COMMIT_SHA: "abc123",
+        APP_BRANCH: "main",
+        APP_URL: "https://admin.signal.boringcode.dev",
+        APP_BUILD_TIME: "2026-12-04T10:00:00.000Z",
       }),
     ).toEqual({
       commitSha: "abc123",
       branch: "main",
-      url: "https://abc123.boring-signal-admin.pages.dev",
+      url: "https://admin.signal.boringcode.dev",
       builtAt: "2026-12-04T10:00:00.000Z",
     });
   });
@@ -65,9 +65,7 @@ describe("buildBuildInfo", () => {
   });
 
   it("treats blank values as absent instead of empty strings", () => {
-    expect(
-      buildBuildInfo({ CF_PAGES_COMMIT_SHA: "  ", CF_PAGES_BRANCH: "" }),
-    ).toEqual({
+    expect(buildBuildInfo({ APP_COMMIT_SHA: "  ", APP_BRANCH: "" })).toEqual({
       commitSha: null,
       branch: null,
       url: null,

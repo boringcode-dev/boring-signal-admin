@@ -1,8 +1,8 @@
 // signal. Admin service worker: keeps the static shell installable and fast.
 // It never caches /api traffic, so session checks and the one-time-code
-// exchange always reach the Pages Function.
+// exchange always reach the API Worker.
 const CACHE = "signal-admin-shell-v2";
-const PREVIEW = self.location.hostname.endsWith(".pages.dev");
+const PREVIEW = self.location.hostname.endsWith(".workers.dev");
 
 const SHELL = [
   "/",

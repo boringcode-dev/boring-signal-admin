@@ -1,6 +1,6 @@
-// Read-only DTOs for the System page. Shared by the SPA and the Pages
-// Function; the free-tier reference limits are static values the SPA renders
-// without an extra round-trip.
+// Read-only DTOs for the System page. Shared by the SPA and the API Worker;
+// the free-tier reference limits are static values the SPA renders without an
+// extra round-trip.
 
 export type BindingHealthStatus = "ok" | "error";
 
@@ -68,7 +68,7 @@ export interface AnalyticsUsageDto {
   storageBytes: number | null;
   /** Queue billable operations in the window, when reported. */
   queueOperations: number | null;
-  /** Pages Functions requests in the window, when reported. */
+  /** Worker requests in the window, when reported. */
   workerRequests: number | null;
   /** Workers AI neurons consumed in the window, when reported. */
   aiNeurons: number | null;

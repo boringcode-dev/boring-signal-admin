@@ -12,7 +12,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Calls the Pages Function API and turns problem responses into ApiError. */
+/** Calls the API Worker and turns problem responses into ApiError. */
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,

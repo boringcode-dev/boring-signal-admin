@@ -1,4 +1,4 @@
-// Read-only DTOs shared by the SPA and the Pages Function.
+// Read-only DTOs shared by the SPA and the API Worker.
 //
 // Almost types only: importing a type costs nothing at runtime, so the client
 // bundle never pulls server code. The one runtime value is

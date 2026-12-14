@@ -16,7 +16,7 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
     role?: string | null;
   } | null = null;
   try {
-    const auth = createAuth(c.env);
+    const auth = createAuth(c.env, new URL(c.req.url).origin);
     const result = await auth.api.getSession({
       headers: c.req.raw.headers,
     });

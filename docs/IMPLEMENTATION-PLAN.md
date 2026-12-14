@@ -16,7 +16,7 @@ hardening are merged to `main`.
 - Turnstile + per-email 15-minute cooldown + per-path IP rate limits.
 - Idempotent `ADMIN_SEED_EMAIL` seed; Drizzle schema for the auth tables.
 - CI (lint, format, typecheck, test, local migrations, build with CSP hashing
-  and a bundle budget) and a Pages deploy workflow.
+  and a bundle budget) and a Worker deploy workflow.
 
 ### Read-only screens (M3)
 
@@ -53,15 +53,15 @@ hardening are merged to `main`.
 | #15   | Saved-article purge and retention       | #22 |
 
 Migrations `0002`–`0005` are applied remotely. The `boring-signal-alerts`
-Worker is deployed separately from the Pages project.
+Worker is deployed separately from the admin Worker.
 
 ### M5 hardening
 
 - **Preview deploys per PR** — `.github/workflows/preview-cloudflare.yml`
-  deploys `pr-<number>.boring-signal-admin.pages.dev` on every PR and upserts a
-  single preview comment (PR #27).
+  uploads a Worker version with a `pr-<number>` preview alias on every PR and
+  upserts a single preview comment (PR #27).
 - **Playwright login E2E** — `.github/workflows/e2e.yml` drives the real
-  sign-in flow against a local `wrangler pages dev` server (PR #29).
+  sign-in flow against a local `npm run preview` server (PR #29).
 - **Lighthouse smoke** — `.github/workflows/lighthouse.yml` audits the built SPA
   with `@lhci/cli` (PR #28).
 - **boring-signal's public feed endpoints** — removed in that repository.

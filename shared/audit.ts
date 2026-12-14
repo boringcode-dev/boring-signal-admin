@@ -1,4 +1,4 @@
-// Audit-trail DTOs shared by the SPA and the Pages Function.
+// Audit-trail DTOs shared by the SPA and the API Worker.
 //
 // Types only: importing a type costs nothing at runtime, so the client bundle
 // never pulls server code. The shapes mirror functions/server/audit.ts and the

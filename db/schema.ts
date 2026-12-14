@@ -1,7 +1,7 @@
 // Drizzle description of the admin-owned D1 database. Better Auth talks to the
 // raw D1 binding directly; this schema exists so the tables have one typed,
 // reviewable definition and so future admin tables join it. Migrations stay
-// plain SQL under db/migrations and are applied with wrangler.
+// plain SQL under db/migrations and are applied with cf.
 
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 

@@ -23,14 +23,16 @@ export const authRoutes = new Hono<AppEnv>();
 
 // Everything under /api/auth is Better Auth's own handler (sign-out,
 // get-session, the magic-link verify redirect, and so on).
-authRoutes.all("/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
+authRoutes.all("/auth/*", (c) =>
+  createAuth(c.env, new URL(c.req.url).origin).handler(c.req.raw),
+);
 
 authRoutes.post("/login", async (c) => {
   const { email, turnstileToken } = await parseBody(c, loginSchema);
 
   // Local development and PR previews have no Turnstile keys; production
   // fails closed.
-  const isPreview = (c.env.CF_PAGES_BRANCH ?? "").startsWith("pr-");
+  const isPreview = (c.env.APP_BRANCH ?? "").startsWith("pr-");
   const bypassTurnstile =
     (c.env.ENVIRONMENT === "development" || isPreview) &&
     !c.env.TURNSTILE_SECRET_KEY;
@@ -55,7 +57,7 @@ authRoutes.post("/login", async (c) => {
       return c.json(genericOk, 200);
     }
 
-    await createAuth(c.env).api.sendVerificationOTP({
+    await createAuth(c.env, new URL(c.req.url).origin).api.sendVerificationOTP({
       body: { email, type: "sign-in" },
       headers: c.req.raw.headers,
     });

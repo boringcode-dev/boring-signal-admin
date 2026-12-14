@@ -168,7 +168,7 @@ export async function sendOtpEmail(
     // Local development and PR previews have no email credentials; the
     // captured code stands in for the inbox. Production always requires the
     // token.
-    const isPreview = (env.CF_PAGES_BRANCH ?? "").startsWith("pr-");
+    const isPreview = (env.APP_BRANCH ?? "").startsWith("pr-");
     if (env.ENVIRONMENT === "development" || isPreview) {
       console.info(JSON.stringify({ event: "otp_dev_code", email: to, otp }));
       return;

@@ -18,7 +18,7 @@ We will acknowledge your report within 48 hours and work with you to understand 
 ### Cloudflare account and API tokens
 
 - use a least-privilege Cloudflare API token for deployments
-- restrict token scope to the Pages project and D1 database this project needs
+- restrict token scope to the Worker, D1 databases, and queue this project needs
 - rotate credentials if they are exposed or no longer needed
 
 ### Auth and secrets
@@ -37,7 +37,7 @@ We will acknowledge your report within 48 hours and work with you to understand 
 ### Data and runtime
 
 - review D1 usage and Worker logs for unexpected spikes
-- keep Wrangler, Better Auth, and runtime dependencies current
+- keep the Cloudflare CLI (`cf`), Vite build tooling, Better Auth, and runtime dependencies current
 
 ## Supported Versions
 

@@ -100,7 +100,7 @@ describe("sendOtpEmail", () => {
       bindings({
         EMAIL_API_TOKEN: undefined,
         ENVIRONMENT: undefined,
-        CF_PAGES_BRANCH: "pr-33",
+        APP_BRANCH: "pr-33",
       }),
       "admin@example.com",
       "483920",

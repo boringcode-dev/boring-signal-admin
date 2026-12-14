@@ -17,9 +17,11 @@
   },
   "scripts": {
     "dev": "react-router dev",
-    "build": "react-router build && node scripts/postbuild.mjs",
-    "preview": "wrangler pages dev build/client",
-    "deploy": "wrangler pages deploy build/client",
+    "build": "react-router build && node scripts/postbuild.mjs && vite build --config vite.worker.config.ts",
+    "preview": "vite --config vite.worker.config.ts",
+    "deploy": "cf deploy --prebuilt",
+    "build:alerts": "cd workers/alerts && vite build",
+    "deploy:alerts": "npm run build:alerts && cd workers/alerts && cf deploy --prebuilt",
     "typecheck": "react-router typegen && tsc --noEmit && tsc -p tsconfig.workers.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -27,8 +29,8 @@
     "test": "vitest run",
     "lighthouse": "lhci autorun",
     "test:e2e": "playwright test",
-    "db:migrate:local": "wrangler d1 migrations apply boring-signal-admin --local",
-    "db:migrate:remote": "wrangler d1 migrations apply boring-signal-admin --remote",
+    "db:migrate:local": "cf d1 migrations apply 0351fab6-5776-4454-b890-c9048e288ba7 --dir db/migrations --local",
+    "db:migrate:remote": "cf d1 migrations apply 0351fab6-5776-4454-b890-c9048e288ba7 --dir db/migrations",
     "db:seed:local": "node scripts/seed.mjs --local",
     "db:seed:remote": "node scripts/seed.mjs --remote"
   },
@@ -53,6 +55,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/workers-types": "5.20261201.1",
     "@eslint/js": "10.0.1",
     "@lhci/cli": "0.16.1",
@@ -61,6 +64,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "cf": "1.1.0",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
     "eslint-plugin-react-hooks": "7.1.1",
@@ -70,12 +74,12 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "vite": "8.4.1",
-    "vitest": "5.1.2",
-    "wrangler": "4.170.0"
+    "vite": "8.4.3",
+    "vitest": "5.1.2"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
-    "workerd@1.20261129.1": true
+    "workerd@1.20261129.1": true,
+    "workerd@1.20261208.1": true
   }
 }

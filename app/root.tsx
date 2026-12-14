@@ -71,7 +71,7 @@ export default function App() {
   useEffect(() => {
     if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
     // Preview deploys must always show the latest build, so they stay worker-free.
-    if (window.location.hostname.endsWith(".pages.dev")) return;
+    if (window.location.hostname.endsWith(".workers.dev")) return;
     navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
       console.error("Service worker registration failed", error);
     });

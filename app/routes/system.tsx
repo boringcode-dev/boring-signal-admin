@@ -145,7 +145,7 @@ function ConfigCard({ config }: { config: SystemConfigDto }) {
       <CardHeader>
         <CardTitle>Configuration</CardTitle>
         <CardDescription>
-          Effective values assembled from the Pages environment.
+          Effective values assembled from the deployment environment.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -174,8 +174,8 @@ function BuildCard({ build }: { build: BuildInfoDto }) {
       <CardHeader>
         <CardTitle>Deployed build</CardTitle>
         <CardDescription>
-          Reported by Cloudflare Pages; absent values mean the build metadata is
-          not exposed in this environment.
+          Reported by the deploy workflow; absent values mean the build metadata
+          is not exposed in this environment.
         </CardDescription>
       </CardHeader>
       <CardContent>

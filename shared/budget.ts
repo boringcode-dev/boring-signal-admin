@@ -1,5 +1,5 @@
-// Free-tier budget alert contracts shared by the SPA, the Pages Function, and
-// the scheduled alerts Worker. The email builder is pure and deliberately
+// Free-tier budget alert contracts shared by the SPA, the API Worker, and the
+// scheduled alerts Worker. The email builder is pure and deliberately
 // mirrors workers/alerts/src/template.ts: inline styles and table layout keep
 // it intact across email clients that strip <style> and drop flexbox/grid.
 

@@ -1,3 +1,0 @@
-# SPA fallback: every non-asset path serves the shell, which route on the
-# client. /api/* is handled by Pages Functions before this rule.
-/* /index.html 200

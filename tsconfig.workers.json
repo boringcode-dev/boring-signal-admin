@@ -1,5 +1,11 @@
 {
-  "include": ["functions/**/*", "shared/**/*", "db/**/*", "workers/**/*"],
+  "include": [
+    "functions/**/*",
+    "shared/**/*",
+    "db/**/*",
+    "workers/**/*",
+    "cloudflare.config.ts"
+  ],
   "compilerOptions": {
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"],

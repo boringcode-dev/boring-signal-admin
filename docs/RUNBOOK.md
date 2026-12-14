@@ -6,17 +6,52 @@ free tier.
 ## One-time Cloudflare setup
 
 Run these with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exported
-(the workspace `.envrc` provides them via direnv).
+(the workspace `.envrc` provides them via direnv). Use `npx cf auth login` if
+you prefer interactive authentication.
+
+The admin is a Worker with static assets, configured in `cloudflare.config.ts`
+and deployed with the Cloudflare CLI (`cf`). The `boring-signal-admin` Worker
+is created by the first deploy; there is no separate project-create step. The
+two D1 database IDs are already declared in `cloudflare.config.ts`. For a new
+Cloudflare account, create the databases and paste the returned IDs into the
+config:
 
 ```bash
-npx wrangler pages project create boring-signal-admin --production-branch main
+npx cf d1 create --name boring-signal-admin
+npx cf d1 create --name boring-signal
 ```
 
-Generate and store the auth secret. Rotating it invalidates every session.
+### First deploy and secrets
+
+The Worker's required secrets are declared with `bindings.secret()` in
+`cloudflare.config.ts`. Cloudflare refuses to create a brand-new Worker while
+required secrets are unset, so seed them on the first deploy with a temporary
+secrets file (for example `/tmp/bsa-secrets.env`, never committed):
 
 ```bash
-openssl rand -base64 32 | npx wrangler pages secret put BETTER_AUTH_SECRET --project-name boring-signal-admin
+npm run build
+npx cf deploy --prebuilt --secrets-file /tmp/bsa-secrets.env
 ```
+
+The file is dotenv or JSON format and contains the three required secrets:
+
+```dotenv
+BETTER_AUTH_SECRET=...
+EMAIL_API_TOKEN=...
+TURNSTILE_SECRET_KEY=...
+```
+
+Generate the auth secret with `openssl rand -base64 32`. Rotating it
+invalidates every session.
+
+Once the Worker exists, update or rotate secrets individually:
+
+```bash
+npx cf workers secrets update BETTER_AUTH_SECRET --worker boring-signal-admin
+```
+
+The deploy workflow on `main` runs `npm run deploy` (`cf deploy --prebuilt`),
+which inherits the Worker's existing secrets.
 
 ### Turnstile
 
@@ -26,10 +61,10 @@ Create a Turnstile widget for `admin.signal.boringcode.dev` (plus
 - The **site key** is public: set the GitHub Actions repository variable
   `TURNSTILE_SITE_KEY`. The deploy workflow bakes it in as
   `VITE_TURNSTILE_SITE_KEY`.
-- The **secret key** goes to the Pages project:
+- The **secret key** goes to the Worker:
 
 ```bash
-npx wrangler pages secret put TURNSTILE_SECRET_KEY --project-name boring-signal-admin
+npx cf workers secrets update TURNSTILE_SECRET_KEY --worker boring-signal-admin
 ```
 
 Until the secret is set, production login fails closed: the login form
@@ -37,12 +72,12 @@ returns its generic success but sends nothing.
 
 ### Email Sending
 
-Pages Functions do not support the `send_email` binding, so the app sends
-through the Email Sending REST API. Create an API token with **Account →
-Email Sending → Edit**, then store it on the project:
+The app sends through the Email Sending REST API with a scoped API token
+rather than a `send_email` binding. Create an API token with **Account →
+Email Sending → Edit**, then store it on the Worker:
 
 ```bash
-npx wrangler pages secret put EMAIL_API_TOKEN --project-name boring-signal-admin
+npx cf workers secrets update EMAIL_API_TOKEN --worker boring-signal-admin
 ```
 
 Enable Email Sending for the `signal.boringcode.dev` zone and confirm the
@@ -65,26 +100,34 @@ metric (an under-scoped token, an account without queues) leaves the others
 populated; every row shows its own reason when it cannot be measured.
 
 Create an API token with **Account → Account Analytics → Read**, then store it
-on the Pages project:
+on the Worker:
 
 ```bash
-npx wrangler pages secret put CF_ANALYTICS_API_TOKEN --project-name boring-signal-admin
+npx cf workers secrets update CF_ANALYTICS_API_TOKEN --worker boring-signal-admin
 ```
 
-`CLOUDFLARE_ACCOUNT_ID` (already a plain var) supplies the account scope.
-Nothing else depends on this token; an expired or under-scoped token degrades
-the budget card to an error note without failing `/api/system`.
+`CF_ANALYTICS_API_TOKEN` is intentionally not declared as a required secret in
+`cloudflare.config.ts`, so it is never needed for a deploy; `cf deploy` keeps
+existing secrets across versions. `CLOUDFLARE_ACCOUNT_ID` (already a plain var)
+supplies the account scope. Nothing else depends on this token; an expired or
+under-scoped token degrades the budget card to an error note without failing
+`/api/system`.
 
-Pages injects `CF_PAGES_COMMIT_SHA`, `CF_PAGES_BRANCH`, and `CF_PAGES_URL`
-automatically. Set the optional plain var `CF_PAGES_COMMIT_TIME` (an ISO
-timestamp) if you want the build date shown as well.
+### Build metadata
+
+The build workflows pass `APP_COMMIT_SHA`, `APP_BRANCH`, `APP_URL`, and
+`APP_BUILD_TIME` to `npm run build`; `cloudflare.config.ts` bakes them into the
+Worker as text vars. A branch starting with `pr-` marks a Worker version
+preview for the dev sign-in fallback. Local builds leave the values empty and
+the System page shows "not reported".
 
 ### Domain
 
-`admin.signal.boringcode.dev` is the canonical origin. It is attached to the
-Pages project and mapped by a proxied CNAME to
-`boring-signal-admin.pages.dev` in the `boringcode.dev` zone. Keep
-`BETTER_AUTH_URL` in `wrangler.toml` equal to it: Better Auth builds
+`admin.signal.boringcode.dev` is the canonical origin. Attach it as a custom
+domain to the `boring-signal-admin` Worker (Cloudflare dashboard → Workers &
+Pages → `boring-signal-admin` → Settings → Domains & Routes) and remove any old
+Pages CNAME pointing at `boring-signal-admin.pages.dev` when cutting over. Keep
+`BETTER_AUTH_URL` in `cloudflare.config.ts` equal to it: Better Auth builds
 sign-in URLs from that value, and the Turnstile widget is scoped to it.
 
 ## Database
@@ -97,12 +140,12 @@ ADMIN_SEED_EMAIL=someone@example.com npm run db:seed:remote
 ```
 
 The seed is idempotent (`ON CONFLICT(email) DO NOTHING`) and grants the
-`admin` role with `emailVerified = 1`.
+`admin` role with `emailVerified = 1`. Local state lives in `.cloudflare/state`.
 
 ## Stalled-source alerts (cron Worker)
 
-`workers/alerts` is a standalone scheduled Worker deployed separately from
-Pages. It runs hourly, reads `sync_state` and the enabled feeds from
+`workers/alerts` is a standalone scheduled Worker deployed separately from the
+admin Worker. It runs hourly, reads `sync_state` and the enabled feeds from
 `DB_SIGNAL`, derives health with the same SLOs as
 `functions/server/health.ts`, and emails every
 `DB_ADMIN.user` row whose `role = 'admin'`. Alerts fire on entry into the
@@ -120,31 +163,36 @@ threshold. Dedupe state lives in `budget_alert_state` (DB_ADMIN), created by
 threshold clears its row, while a resource the analytics API could not measure
 keeps it.
 
-The D1 IDs in `workers/alerts/wrangler.toml` mirror the root config. Apply new
-tables with the root config (which owns the admin database) before deploying
-the Worker:
+The D1 IDs in `workers/alerts/cloudflare.config.ts` mirror the root config.
+Apply new tables with the root config (which owns the admin database) before
+deploying the Worker:
 
 ```bash
 npm run db:migrate:remote
 
 # One-time: store the Email Sending and analytics tokens on the Worker.
-npx wrangler secret put EMAIL_API_TOKEN --config workers/alerts/wrangler.toml
-npx wrangler secret put CF_ANALYTICS_API_TOKEN --config workers/alerts/wrangler.toml
+npx cf workers secrets update EMAIL_API_TOKEN --worker boring-signal-alerts
+npx cf workers secrets update CF_ANALYTICS_API_TOKEN --worker boring-signal-alerts
 
-npx wrangler deploy --config workers/alerts/wrangler.toml
+npm run deploy:alerts
 ```
 
-`CLOUDFLARE_ACCOUNT_ID` is a plain `[vars]` entry in the Worker config. The
-email token needs the same **Account → Email Sending → Edit** permission as the
-Pages project; the analytics token needs **Account → Account Analytics → Read**
-(same as the Pages project's `CF_ANALYTICS_API_TOKEN`). Recipients are
+`npm run deploy:alerts` builds `workers/alerts` with the Cloudflare Vite
+plugin and runs `cf deploy --prebuilt` from that directory. If the Worker does
+not exist yet, its first deploy also needs `--secrets-file` (see "First deploy
+and secrets").
+
+`CLOUDFLARE_ACCOUNT_ID` is a plain `bindings.text` entry in the Worker config.
+The email token needs the same **Account → Email Sending → Edit** permission as
+the admin Worker; the analytics token needs **Account → Account Analytics →
+Read** (same as the admin Worker's `CF_ANALYTICS_API_TOKEN`). Recipients are
 read-only: add an admin with `npm run db:seed:remote` (see "Adding an admin").
 
 ## GitHub Actions
 
 Repository secrets:
 
-- `CLOUDFLARE_API_TOKEN` — scoped to Pages (edit), the two D1 databases, and
+- `CLOUDFLARE_API_TOKEN` — scoped to Workers (edit), the two D1 databases, and
   the queue.
 - `CLOUDFLARE_ACCOUNT_ID`
 
@@ -162,18 +210,18 @@ Repository variables:
 
 ## Preview deployments and sign-in
 
-Each PR deploys to `pr-<number>.boring-signal-admin.pages.dev`. Previews share
-the production D1 and `BETTER_AUTH_URL`, so the seeded admin exists there. To
-sign in on a preview:
+Each PR uploads a Worker version with a `pr-<number>` preview alias and the
+workflow comments its `*.workers.dev` URL on the PR. Previews share the
+production D1, secrets, and `BETTER_AUTH_URL`, so the seeded admin exists there.
+To sign in on a preview:
 
-- **With email:** add `EMAIL_API_TOKEN` (and `TURNSTILE_SECRET_KEY`) to the
-  project's **Preview** environment variables in the Cloudflare dashboard, then
-  redeploy the preview. The recipient must still be a verified Email Sending
-  destination.
-- **Without email:** a `pr-*` preview with no `EMAIL_API_TOKEN` logs the code as
-  `{"event":"otp_dev_code",...}` and skips Turnstile when no secret is set. Read
-  the code from that deployment's Function logs (`wrangler pages deployment
-tail` or the dashboard).
+- **With email:** when the Worker has `EMAIL_API_TOKEN` (and
+  `TURNSTILE_SECRET_KEY`), sign-in emails normally; the recipient must still be
+  a verified Email Sending destination.
+- **Without email:** if the Worker has no `EMAIL_API_TOKEN`, a `pr-*` preview
+  logs the code as `{"event":"otp_dev_code",...}` and skips Turnstile when no
+  secret is set. Stream the Worker logs with
+  `npx cf observability tail --worker boring-signal-admin` (or the dashboard).
 - The per-email 15-minute cooldown lives in the shared D1, so a recent
   production or preview request suppresses another send for 15 minutes.
 - Previews do not register the service worker, and an existing preview worker

@@ -2,6 +2,7 @@ node_modules/
 dist/
 build/
 .wrangler/
+.cloudflare/
 .react-router/
 .dev.vars
 .env

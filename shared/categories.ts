@@ -1,4 +1,4 @@
-// Cross-boundary category contracts shared by the SPA and the Pages Function.
+// Cross-boundary category contracts shared by the SPA and the API Worker.
 // Categories are instance-wide metadata in boring-signal's D1: a free-text
 // name plus 0-N assigned sources (the three built-ins or `feed:<id>`).
 

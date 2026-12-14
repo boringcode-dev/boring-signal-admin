@@ -46,7 +46,7 @@ jobs:
       # The dashboard reads boring-signal's D1. A fresh local database has no
       # tables, so create the handful the dashboard query needs.
       - name: Initialize local signal D1 schema
-        run: npx wrangler d1 execute boring-signal --local --file=tests/e2e/signal-schema.sql
+        run: npx cf d1 raw 085fdcd6-5e07-475c-979f-b89c7add0bc1 --local --sql="$(cat tests/e2e/signal-schema.sql)"
 
       - name: Write local environment
         run: |
@@ -56,13 +56,15 @@ jobs:
           BETTER_AUTH_SECRET=${SECRET}
           BETTER_AUTH_URL=http://localhost:8788
           ADMIN_SEED_EMAIL=phatpham9@gmail.com
+          EMAIL_API_TOKEN=
+          TURNSTILE_SECRET_KEY=
           EOF
 
       # No webServer in playwright.config.ts: the test reads this log to
       # recover the development one-time code.
       - name: Start the preview server
         run: |
-          npx wrangler pages dev build/client --port 8788 > /tmp/bsa-e2e-server.log 2>&1 &
+          npm run preview > /tmp/bsa-e2e-server.log 2>&1 &
           echo $! > /tmp/bsa-e2e-server.pid
 
       - name: Wait for the server

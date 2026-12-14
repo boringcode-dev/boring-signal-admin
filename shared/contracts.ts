@@ -1,4 +1,4 @@
-// Cross-boundary contracts shared by the SPA and the Pages Function.
+// Cross-boundary contracts shared by the SPA and the API Worker.
 // Zod schemas are the single source of truth for request validation and the
 // inferred types the UI imports, so the two can never drift.
 
