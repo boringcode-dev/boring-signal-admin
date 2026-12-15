@@ -51,8 +51,24 @@ jobs:
           APP_COMMIT_SHA: ${{ github.sha }}
           APP_BRANCH: pr-${{ github.event.pull_request.number }}
 
+      - name: Check whether the Worker exists
+        id: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if output=$(npx cf workers get boring-signal-admin 2>&1); then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif printf '%s' "$output" | grep -q '\[10007\]'; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$output"
+            exit 1
+          fi
+
       - name: Upload preview version
         id: upload
+        if: steps.worker.outputs.exists == 'true'
         run: |
           npx cf workers versions create --prebuilt \
             --preview-alias "pr-${PR_NUMBER}" \
@@ -81,14 +97,21 @@ jobs:
             const marker = '<!-- preview-deploy -->';
             const prNumber = context.payload.pull_request.number;
             const previewUrl = process.env.PREVIEW_URL;
-            const body = [
-              marker,
-              '### Preview deployment',
-              '',
-              `Preview: ${previewUrl}`,
-              '',
-              `_Updated for commit ${context.sha}._`,
-            ].join('\n');
+            const body = previewUrl
+              ? [
+                  marker,
+                  '### Preview deployment',
+                  '',
+                  `Preview: ${previewUrl}`,
+                  '',
+                  `_Updated for commit ${context.sha}._`,
+                ].join('\n')
+              : [
+                  marker,
+                  '### Preview deployment',
+                  '',
+                  'Skipped: the `boring-signal-admin` Worker has not been deployed yet. Preview versions will be uploaded after the first deploy on `main`.',
+                ].join('\n');
 
             const issue_number = prNumber;
             const comments = await github.paginate(github.rest.issues.listComments, {
