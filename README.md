@@ -8,7 +8,7 @@ Web-based admin for [signal.](https://github.com/boringcode-dev/boring-signal) �
 
 ## Stack
 
-- **Platform**: Cloudflare Pages + Pages Functions + D1 (two databases)
+- **Platform**: Cloudflare Workers + Workers Static Assets (Cloudflare CLI `cf`) + D1 (two databases)
 - **Frontend**: React 19 + React Router 8 (SPA mode) + Vite + TypeScript
 - **API**: Hono
 - **Auth**: Better Auth one-time code, no registration, seeded admin
@@ -27,15 +27,16 @@ cp .env.example .dev.vars   # then fill BETTER_AUTH_SECRET etc.
 npm run db:migrate:local
 npm run db:seed:local
 npm run build
-npm run preview             # wrangler pages dev on http://localhost:8788
+npm run preview             # local Worker preview (SPA + API) on http://localhost:8788
 ```
 
 `npm run dev` runs the Vite dev server for fast UI iteration. It serves the SPA
 only; API calls need `npm run preview` (or `npm run build && npm run preview`),
-which runs the Pages Function and bindings locally.
-
-Locally, `ENVIRONMENT=development` in `.dev.vars` skips Turnstile when no
-secret is set. Production always verifies Turnstile and fails closed.
+which serves the built SPA and API Worker locally in the Workers runtime with
+local D1 bindings. Secrets come from `.dev.vars`; `npm run preview` runs the
+Worker dev server in development mode so local auth uses `http://localhost:8788`
+and Turnstile is skipped when no secret is set. Production always verifies
+Turnstile and fails closed.
 
 In development the sign-in code is logged to the server output instead of being
 emailed — look for `"event":"otp_dev_code"` — so the flow can be completed
@@ -51,16 +52,18 @@ installed app works on every platform.
 
 ## Scripts
 
-| Script                                 | Purpose                                        |
-| -------------------------------------- | ---------------------------------------------- |
-| `npm run dev`                          | Vite dev server (SPA only)                     |
-| `npm run build`                        | Production build + CSP hashing + bundle budget |
-| `npm run preview`                      | Serve the built SPA and Pages Function locally |
-| `npm run typecheck`                    | Route typegen + `tsc` for app and workers      |
-| `npm test`                             | Vitest                                         |
-| `npm run lint` / `npm run format`      | ESLint / Prettier                              |
-| `npm run db:migrate:local` / `:remote` | Apply admin D1 migrations                      |
-| `npm run db:seed:local` / `:remote`    | Idempotent admin seed                          |
+| Script                                 | Purpose                                       |
+| -------------------------------------- | --------------------------------------------- |
+| `npm run dev`                          | Vite dev server (SPA only)                    |
+| `npm run build`                        | SPA build + CSP hashing + Worker Build Output |
+| `npm run preview`                      | Serve the built SPA and API Worker locally    |
+| `npm run deploy`                       | Deploy the Worker from prebuilt output (`cf`) |
+| `npm run deploy:alerts`                | Build and deploy the alerts cron Worker       |
+| `npm run typecheck`                    | Route typegen + `tsc` for app and workers     |
+| `npm test`                             | Vitest                                        |
+| `npm run lint` / `npm run format`      | ESLint / Prettier                             |
+| `npm run db:migrate:local` / `:remote` | Apply admin D1 migrations                     |
+| `npm run db:seed:local` / `:remote`    | Idempotent admin seed                         |
 
 ## Bundle budget
 

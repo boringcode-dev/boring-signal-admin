@@ -1,7 +1,7 @@
 -- Minimal sandbox for boring-signal's D1 (DB_SIGNAL) during E2E runs.
 --
--- The dashboard read path queries these tables; without them the local
--- database created by `wrangler pages dev` is empty and /api/dashboard 500s.
+-- The dashboard read path queries these tables; without them the local D1
+-- database is empty and /api/dashboard 500s.
 -- Only the columns the dashboard actually reads are defined. The real service
 -- owns the full schema; this file is a test fixture, never applied remotely.
 CREATE TABLE IF NOT EXISTS item_counters (

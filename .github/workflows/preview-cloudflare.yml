@@ -1,11 +1,11 @@
 # Preview deployments for pull requests.
 #
-# Each PR is deployed to its own Cloudflare Pages preview branch (pr-<number>).
-# NOTE: previews share the production D1 bindings and BETTER_AUTH_URL. Sign-in
-# uses the one-time-code flow; without an EMAIL_API_TOKEN in the Preview
-# environment the code is logged instead of emailed. No migrations or seeding
-# run here.
-name: Preview (Cloudflare Pages)
+# Each PR uploads a Worker Version with a pr-<number> preview alias. NOTE:
+# previews share the production D1 bindings, secrets, and BETTER_AUTH_URL.
+# Sign-in uses the one-time-code flow; without an EMAIL_API_TOKEN on the
+# Worker the code is logged instead of emailed. No migrations or seeding run
+# here.
+name: Preview (Cloudflare)
 
 on:
   pull_request:
@@ -46,9 +46,43 @@ jobs:
         env:
           # Public Turnstile site key, baked into the SPA bundle.
           VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          # Baked into the Worker by cloudflare.config.ts. The pr- branch
+          # marks this as a preview for the dev sign-in fallback.
+          APP_COMMIT_SHA: ${{ github.sha }}
+          APP_BRANCH: pr-${{ github.event.pull_request.number }}
 
-      - name: Deploy preview to Pages
-        run: npx wrangler pages deploy build/client --project-name boring-signal-admin --branch "pr-${PR_NUMBER}"
+      - name: Check whether the Worker exists
+        id: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if output=$(npx cf workers get boring-signal-admin 2>&1); then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif printf '%s' "$output" | grep -q '\[10007\]'; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$output"
+            exit 1
+          fi
+
+      - name: Upload preview version
+        id: upload
+        if: steps.worker.outputs.exists == 'true'
+        run: |
+          npx cf workers versions create --prebuilt \
+            --preview-alias "pr-${PR_NUMBER}" \
+            --message "PR #${PR_NUMBER}" \
+            2>&1 | tee cf-upload.log
+          url=$(grep -oE '(Version Preview Alias URL: *|"versionPreviewAliasUrl": *")https://[^"[:space:]]+' cf-upload.log | head -1 | sed -E 's/^.*(https:\/\/.*)$/\1/')
+          if [ -z "$url" ]; then
+            url=$(grep -oE 'https://[^"[:space:]]*workers\.dev[^"[:space:]]*' cf-upload.log | head -1)
+          fi
+          if [ -z "$url" ]; then
+            echo "::error::Could not find a preview URL in cf output."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -56,19 +90,28 @@ jobs:
 
       - name: Comment preview URL on PR
         uses: actions/github-script@v7
+        env:
+          PREVIEW_URL: ${{ steps.upload.outputs.url }}
         with:
           script: |
             const marker = '<!-- preview-deploy -->';
             const prNumber = context.payload.pull_request.number;
-            const previewUrl = `https://pr-${prNumber}.boring-signal-admin.pages.dev`;
-            const body = [
-              marker,
-              '### Preview deployment',
-              '',
-              `Preview: ${previewUrl}`,
-              '',
-              `_Updated for commit ${context.sha}._`,
-            ].join('\n');
+            const previewUrl = process.env.PREVIEW_URL;
+            const body = previewUrl
+              ? [
+                  marker,
+                  '### Preview deployment',
+                  '',
+                  `Preview: ${previewUrl}`,
+                  '',
+                  `_Updated for commit ${context.sha}._`,
+                ].join('\n')
+              : [
+                  marker,
+                  '### Preview deployment',
+                  '',
+                  'Skipped: the `boring-signal-admin` Worker has not been deployed yet. Preview versions will be uploaded after the first deploy on `main`.',
+                ].join('\n');
 
             const issue_number = prNumber;
             const comments = await github.paginate(github.rest.issues.listComments, {

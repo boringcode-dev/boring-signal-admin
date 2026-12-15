@@ -1,7 +1,7 @@
 // Admin-side access to boring-signal's article previews.
 //
 // Preview blocks live only in signal's Cache API - never D1 - and Cache API
-// storage is scoped per entrypoint: the admin's Pages Function cannot read the
+// storage is scoped per entrypoint: the admin Worker cannot read the
 // signal Worker's entries even on the same zone. The admin therefore asks
 // signal for the cached payload through the `cached=1` probe, which never
 // fetches, generates, or consumes the rate limiter. A probe miss falls back to

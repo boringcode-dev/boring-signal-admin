@@ -87,7 +87,7 @@ adminsRoutes.patch("/admins/:id", async (c) => {
     return problemResponse(c, 404, "Not Found", "admin user not found");
   }
 
-  const auth = createAuth(c.env);
+  const auth = createAuth(c.env, new URL(c.req.url).origin);
   const headers = c.req.raw.headers;
 
   const nextRole = input.role;
@@ -154,7 +154,7 @@ adminsRoutes.get("/admins/:id/sessions", async (c) => {
     return problemResponse(c, 404, "Not Found", "admin user not found");
   }
 
-  const auth = createAuth(c.env);
+  const auth = createAuth(c.env, new URL(c.req.url).origin);
   const result = await callAuthApi(() =>
     auth.api.listUserSessions({
       body: { userId: id },
@@ -180,7 +180,7 @@ adminsRoutes.delete("/admins/:id/sessions/:sessionId", async (c) => {
     return problemResponse(c, 404, "Not Found", "admin user not found");
   }
 
-  const auth = createAuth(c.env);
+  const auth = createAuth(c.env, new URL(c.req.url).origin);
   const headers = c.req.raw.headers;
   const result = await callAuthApi(() =>
     auth.api.listUserSessions({ body: { userId: id }, headers }),
@@ -214,7 +214,7 @@ adminsRoutes.post("/admins/:id/sessions/revoke-all", async (c) => {
     return problemResponse(c, 404, "Not Found", "admin user not found");
   }
 
-  const auth = createAuth(c.env);
+  const auth = createAuth(c.env, new URL(c.req.url).origin);
   await callAuthApi(() =>
     auth.api.revokeUserSessions({
       body: { userId: id },

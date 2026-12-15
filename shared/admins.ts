@@ -1,4 +1,4 @@
-// Admin-user management contracts shared by the SPA and the Pages Function.
+// Admin-user management contracts shared by the SPA and the API Worker.
 // The Zod schemas validate request bodies at the API boundary and infer the
 // input types the UI reuses, so the two sides cannot drift.
 

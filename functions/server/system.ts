@@ -21,10 +21,7 @@ export interface ConfigEnv {
 
 export type BuildEnv = Pick<
   Bindings,
-  | "CF_PAGES_COMMIT_SHA"
-  | "CF_PAGES_BRANCH"
-  | "CF_PAGES_URL"
-  | "CF_PAGES_COMMIT_TIME"
+  "APP_COMMIT_SHA" | "APP_BRANCH" | "APP_URL" | "APP_BUILD_TIME"
 >;
 
 /** Empty or whitespace-only values are absent, not an empty version string. */
@@ -47,14 +44,14 @@ export function buildSystemConfig(env: ConfigEnv): SystemConfigDto {
   };
 }
 
-/** Pages exposes CF_PAGES_COMMIT_SHA, CF_PAGES_BRANCH, and CF_PAGES_URL on
- * deployments; every field is null when the value is absent so a local or
- * non-Pages run renders "not reported" rather than a fake version. */
+/** The build workflows expose APP_COMMIT_SHA, APP_BRANCH, APP_URL, and
+ * APP_BUILD_TIME as Worker vars; every field is null when the value is absent
+ * so a local run renders "not reported" rather than a fake version. */
 export function buildBuildInfo(env: BuildEnv): BuildInfoDto {
   return {
-    commitSha: present(env.CF_PAGES_COMMIT_SHA),
-    branch: present(env.CF_PAGES_BRANCH),
-    url: present(env.CF_PAGES_URL),
-    builtAt: present(env.CF_PAGES_COMMIT_TIME),
+    commitSha: present(env.APP_COMMIT_SHA),
+    branch: present(env.APP_BRANCH),
+    url: present(env.APP_URL),
+    builtAt: present(env.APP_BUILD_TIME),
   };
 }

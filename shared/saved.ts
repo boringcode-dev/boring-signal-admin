@@ -1,4 +1,4 @@
-// Saved-article retention contracts shared by the SPA and the Pages Function.
+// Saved-article retention contracts shared by the SPA and the API Worker.
 //
 // Types plus the two request schemas: the server validates with them and the
 // UI imports the inferred shapes, so the two can never drift.

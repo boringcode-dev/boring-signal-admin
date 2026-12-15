@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-const target = process.argv.includes("--remote") ? "--remote" : "--local";
+const local = !process.argv.includes("--remote");
 const email = (process.env.ADMIN_SEED_EMAIL ?? "phatpham9@gmail.com").trim();
 const name =
   (process.env.ADMIN_SEED_NAME ?? email.split("@")[0] ?? "Admin").trim() ||
@@ -37,15 +37,17 @@ VALUES (
 ON CONFLICT(email) DO NOTHING;
 `;
 
+// `cf d1 query --local` is not implemented by the local Explorer API; the raw
+// form works against the same .cloudflare/state database.
 const result = spawnSync(
   "npx",
   [
-    "wrangler",
+    "cf",
     "d1",
-    "execute",
-    "boring-signal-admin",
-    target,
-    `--command=${sql}`,
+    local ? "raw" : "query",
+    "0351fab6-5776-4454-b890-c9048e288ba7",
+    ...(local ? ["--local"] : []),
+    `--sql=${sql.trim()}`,
   ],
   { stdio: "inherit", shell: false },
 );

@@ -10,14 +10,16 @@ import { sendOtpEmail } from "./email";
  * app builds a fresh config per request (Better Auth's documented Workers
  * pattern).
  */
-export function createAuth(env: Bindings) {
+export function createAuth(env: Bindings, requestOrigin?: string) {
   return betterAuth({
     appName: "signal. Admin",
     database: env.DB_ADMIN,
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     basePath: "/api/auth",
-    trustedOrigins: [env.BETTER_AUTH_URL, env.CF_PAGES_URL].filter(
+    // Version previews are served from a *.workers.dev alias URL, so trust
+    // the origin serving this request in addition to the configured URL.
+    trustedOrigins: [env.BETTER_AUTH_URL, env.APP_URL, requestOrigin].filter(
       (origin): origin is string => Boolean(origin),
     ),
     advanced: {

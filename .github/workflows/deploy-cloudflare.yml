@@ -1,4 +1,4 @@
-name: Deploy (Cloudflare Pages)
+name: Deploy (Cloudflare)
 
 on:
   push:
@@ -36,12 +36,21 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Compute build timestamp
+        id: build_meta
+        run: echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Build
         run: npm run build
         env:
           # Public Turnstile site key, baked into the SPA bundle. Without it
           # the login form has no widget and the API rejects every login.
           VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          # Baked into the Worker by cloudflare.config.ts.
+          APP_COMMIT_SHA: ${{ github.sha }}
+          APP_BRANCH: ${{ github.ref_name }}
+          APP_URL: https://admin.signal.boringcode.dev
+          APP_BUILD_TIME: ${{ steps.build_meta.outputs.built_at }}
 
       - name: Validate Cloudflare credentials are configured
         env:
@@ -71,8 +80,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ADMIN_SEED_EMAIL: ${{ vars.ADMIN_SEED_EMAIL }}
 
-      - name: Deploy to Pages
-        run: npx wrangler pages deploy build/client --project-name boring-signal-admin --branch main
+      - name: Deploy Worker
+        run: npm run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

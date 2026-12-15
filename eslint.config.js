@@ -12,6 +12,7 @@ export default tseslint.config(
       "node_modules",
       ".react-router",
       ".wrangler",
+      "**/.cloudflare",
       "worker-configuration.d.ts",
     ],
   },
